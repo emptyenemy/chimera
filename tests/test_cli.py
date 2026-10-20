@@ -988,3 +988,235 @@ def test_data_update_reports_the_restart(capsys, running):
                                 "restarted": True, "apply_errors": []}
     code, out, _ = run(capsys, "data", "update")
     assert code == 0 and "перезапущена" in out and api.called("data_update") == [[]]
+
+
+# --- движок и свои стратегии winws -------------------------------------------------------
+
+Z2_STRATEGY = "--wf-tcp-out=80,443\n--filter-tcp=443\n--lua-desync=fake:blob=tls_google\n"
+Z1_STRATEGY = "--wf-tcp=80,443\n--filter-tcp=443\n--dpi-desync=fake\n"
+
+
+def _strategy_file(tmp_path, text, name="strategy.txt"):
+    path = tmp_path / name
+    path.write_bytes(text.encode("utf-8"))
+    return str(path)
+
+
+def test_winws_engine_switches_the_engine(capsys, running):
+    api, _ = running
+    api.extra["winws_set_engine"] = {"engine": "zapret1", "running": True}
+    code, data, _ = run_json(capsys, "winws", "engine", "zapret1")
+    assert code == 0 and data["data"]["engine"] == "zapret1"
+    assert api.called("winws_set_engine") == [["zapret1"]]
+    assert run(capsys, "winws", "engine", "zapret2")[0] == 0
+    assert api.called("winws_set_engine") == [["zapret1"], ["zapret2"]]
+
+
+@pytest.mark.parametrize("argv", [["winws", "engine", "zapret3"], ["winws", "engine"]])
+def test_winws_engine_refuses_unknown_or_missing_value(capsys, running, argv):
+    api, _ = running
+    code, _, err = run(capsys, *argv)
+    assert code == 2 and err
+    assert api.called("winws_set_engine") == []
+
+
+def test_winws_engine_error_from_the_app_is_reported(capsys, running):
+    api, _ = running
+    api.fail["winws_set_engine"] = "Нужны права администратора"
+    code, _, err = run(capsys, "winws", "engine", "zapret1")
+    assert code != 0 and "Нужны права администратора" in err
+
+
+def test_winws_strategy_save_reads_the_file_and_guesses_zapret2(capsys, running, tmp_path):
+    api, _ = running
+    api.extra["winws_strategy_save"] = {"id": "my-my-alt", "name": "My ALT", "warning": None}
+
+    code, out, _ = run(capsys, "winws", "strategy-save", "My ALT", _strategy_file(tmp_path, Z2_STRATEGY))
+
+    assert code == 0 and out.strip() == "my-my-alt"
+    assert api.called("winws_strategy_save") == [[None, "My ALT", "", "zapret2", Z2_STRATEGY]]
+
+
+def test_winws_strategy_save_guesses_zapret1_without_lua(capsys, running, tmp_path):
+    api, _ = running
+    api.extra["winws_strategy_save"] = {"id": "my-old", "name": "Old", "warning": None}
+
+    code, _, _ = run(capsys, "winws", "strategy-save", "Old", _strategy_file(tmp_path, Z1_STRATEGY))
+
+    assert code == 0
+    assert api.called("winws_strategy_save") == [[None, "Old", "", "zapret1", Z1_STRATEGY]]
+
+
+@pytest.mark.parametrize("text, fmt", [
+    ("--lua-init=@{WINWS}/lua/zapret-lib.lua\n--filter-tcp=443\n", "zapret2"),
+    ("--filter-tcp=443\n--lua-desync=fake\n", "zapret2"),
+    ("--filter-tcp=443\n--dpi-desync=fake\n", "zapret1"),
+    ("--filter-tcp=443\n", "zapret1"),
+])
+def test_winws_strategy_save_guesses_the_format_from_the_content(capsys, running, tmp_path, text, fmt):
+    api, _ = running
+    api.extra["winws_strategy_save"] = {"id": "my-x", "name": "X", "warning": None}
+    assert run(capsys, "winws", "strategy-save", "X", _strategy_file(tmp_path, text))[0] == 0
+    assert api.called("winws_strategy_save")[0][3] == fmt
+
+
+def test_winws_strategy_save_flags_are_passed_through(capsys, running, tmp_path):
+    api, _ = running
+    api.extra["winws_strategy_save"] = {"id": "my-chosen", "name": "My ALT", "warning": None}
+    path = _strategy_file(tmp_path, Z2_STRATEGY)
+
+    code, _, _ = run(capsys, "winws", "strategy-save", "My ALT", path, "--id", "my-chosen",
+                     "--desc", "для YouTube", "--format", "zapret1")
+
+    assert code == 0
+    # явный формат главнее угадывания, даже если в тексте есть --lua-desync
+    assert api.called("winws_strategy_save") == [["my-chosen", "My ALT", "для YouTube", "zapret1", Z2_STRATEGY]]
+
+
+def test_winws_strategy_save_strips_the_bom_and_prints_the_warning(capsys, running, tmp_path):
+    api, _ = running
+    api.extra["winws_strategy_save"] = {"id": "my-old", "name": "Old", "warning": "не переводится"}
+    path = tmp_path / "bom.txt"
+    path.write_bytes(b"\xef\xbb\xbf" + Z1_STRATEGY.encode("utf-8"))
+
+    code, out, _ = run(capsys, "winws", "strategy-save", "Old", str(path))
+
+    assert code == 0 and out.splitlines() == ["my-old", "не переводится"]
+    assert api.called("winws_strategy_save")[0][4] == Z1_STRATEGY
+
+
+def test_winws_strategy_save_json_returns_the_whole_record(capsys, running, tmp_path):
+    api, _ = running
+    api.extra["winws_strategy_save"] = {"id": "my-x", "name": "X", "format": "zapret2", "warning": None}
+    code, data, _ = run_json(capsys, "winws", "strategy-save", "X", _strategy_file(tmp_path, Z2_STRATEGY))
+    assert code == 0 and data["data"] == {"id": "my-x", "name": "X", "format": "zapret2", "warning": None}
+
+
+def test_winws_strategy_save_error_from_the_app(capsys, running, tmp_path):
+    api, _ = running
+    api.fail["winws_strategy_save"] = "Укажите имя стратегии."
+    code, _, err = run(capsys, "winws", "strategy-save", "X", _strategy_file(tmp_path, Z2_STRATEGY))
+    assert code != 0 and "Укажите имя стратегии." in err
+
+
+def test_winws_strategy_save_unreadable_file_fails_before_calling_the_app(capsys, running, tmp_path):
+    api, _ = running
+    missing = str(tmp_path / "nope.txt")
+    code, _, err = run(capsys, "winws", "strategy-save", "X", missing)
+    assert code == 1 and missing in err
+    assert api.called("winws_strategy_save") == []
+
+
+def test_winws_strategy_check_ok_exits_zero(capsys, running, tmp_path):
+    api, _ = running
+    api.extra["winws_strategy_check"] = {"ok": True, "engine": "zapret2", "message": "winws2: ok",
+                                         "translated": False}
+
+    code, out, _ = run(capsys, "winws", "strategy-check", _strategy_file(tmp_path, Z2_STRATEGY))
+
+    assert code == 0 and out.strip() == "winws2: ok"
+    assert api.called("winws_strategy_check") == [[Z2_STRATEGY, "zapret2", None]]
+
+
+def test_winws_strategy_check_failure_exits_one_and_shows_the_message(capsys, running, tmp_path):
+    api, _ = running
+    api.extra["winws_strategy_check"] = {"ok": False, "engine": "zapret2",
+                                         "message": "winws2: unknown option --foo", "translated": False}
+
+    code, out, _ = run(capsys, "winws", "strategy-check", _strategy_file(tmp_path, Z2_STRATEGY))
+
+    assert code == 1 and "winws2: unknown option --foo" in out
+    code, data, _ = run_json(capsys, "winws", "strategy-check", _strategy_file(tmp_path, Z2_STRATEGY))
+    assert code == 1 and data["ok"] is False
+
+
+def test_winws_strategy_check_without_message_prints_the_verdict(capsys, running, tmp_path):
+    api, _ = running
+    path = _strategy_file(tmp_path, Z2_STRATEGY)
+    api.extra["winws_strategy_check"] = {"ok": True, "engine": "zapret2", "message": "", "translated": False}
+    assert run(capsys, "winws", "strategy-check", path)[1].strip() == "ok"
+    api.extra["winws_strategy_check"] = {"ok": False, "engine": "zapret2", "message": "", "translated": False}
+    code, out, _ = run(capsys, "winws", "strategy-check", path)
+    assert code == 1 and out.strip() == "error"
+
+
+def test_winws_strategy_check_passes_format_and_engine(capsys, running, tmp_path):
+    api, _ = running
+    api.extra["winws_strategy_check"] = {"ok": True, "engine": "zapret2", "message": "", "translated": True}
+    path = _strategy_file(tmp_path, Z1_STRATEGY)
+
+    assert run(capsys, "winws", "strategy-check", path)[0] == 0
+    assert run(capsys, "winws", "strategy-check", path, "--format", "zapret2", "--engine", "zapret1")[0] == 0
+
+    assert api.called("winws_strategy_check") == [[Z1_STRATEGY, "zapret1", None],
+                                                  [Z1_STRATEGY, "zapret2", "zapret1"]]
+
+
+def test_winws_strategy_check_unreadable_file(capsys, running, tmp_path):
+    api, _ = running
+    code, _, err = run(capsys, "winws", "strategy-check", str(tmp_path / "nope.txt"))
+    assert code == 1 and "nope.txt" in err
+    assert api.called("winws_strategy_check") == []
+
+
+def test_winws_strategy_import_goes_through_the_running_app(capsys, running, tmp_path):
+    api, _ = running
+    api.extra["winws_strategy_import"] = {"format": "zapret1", "text": "--wf-tcp=80\n--filter-tcp=80\n"}
+    path = _strategy_file(tmp_path, "winws.exe --wf-tcp=80 --filter-tcp=80", "general.bat")
+
+    code, out, _ = run(capsys, "winws", "strategy-import", path)
+
+    assert code == 0 and out.splitlines() == ["--wf-tcp=80", "--filter-tcp=80"]
+    assert api.called("winws_strategy_import") == [["winws.exe --wf-tcp=80 --filter-tcp=80"]]
+
+
+def test_winws_strategy_import_works_offline(capsys, stopped, tmp_path):
+    bat = ("@echo off\r\n"
+           "start \"zapret\" /min \"%BIN%winws.exe\" --wf-tcp=80,443 ^\r\n"
+           "--filter-tcp=443 --hostlist=\"%LISTS%list-general.txt\" ^\r\n"
+           "--dpi-desync=fake --dpi-desync-fake-tls=\"%BIN%tls_clienthello_www_google_com.bin\"\r\n")
+
+    code, data, _ = run_json(capsys, "winws", "strategy-import", _strategy_file(tmp_path, bat, "general.bat"))
+
+    assert code == 0 and data["data"]["format"] == "zapret1"
+    assert data["data"]["text"].splitlines() == ["--wf-tcp=80,443", "--filter-tcp=443",
+                                         "--hostlist={LISTS}/list-general.txt", "--dpi-desync=fake",
+                                         "--dpi-desync-fake-tls={ASSETS}/tls_clienthello_www_google_com.bin"]
+    code, out, _ = run(capsys, "winws", "strategy-import", _strategy_file(tmp_path, bat, "general.bat"))
+    assert code == 0 and "--dpi-desync=fake" in out and "^" not in out
+
+
+def test_winws_strategy_import_offline_reports_untranslatable_batch(capsys, stopped, tmp_path):
+    path = _strategy_file(tmp_path, "winws.exe --wf-tcp=80 --hostlist=%UNKNOWN%x", "bad.bat")
+    code, _, err = run(capsys, "winws", "strategy-import", path)
+    assert code != 0 and "winws1" in err
+
+
+def test_winws_strategy_import_unreadable_file(capsys, running, tmp_path):
+    api, _ = running
+    missing = str(tmp_path / "nope.bat")
+    code, _, err = run(capsys, "winws", "strategy-import", missing)
+    assert code == 1 and missing in err
+    assert api.called("winws_strategy_import") == []
+
+
+def test_winws_strategy_import_unreadable_file_offline(capsys, stopped, tmp_path):
+    missing = str(tmp_path / "nope.bat")
+    code, _, err = run(capsys, "winws", "strategy-import", missing)
+    assert code == 1 and missing in err
+
+
+def test_winws_strategy_save_and_check_need_a_running_app(capsys, stopped, tmp_path):
+    path = _strategy_file(tmp_path, Z2_STRATEGY)
+    assert run(capsys, "winws", "strategy-save", "X", path)[0] != 0
+    assert run(capsys, "winws", "strategy-check", path)[0] != 0
+
+
+def test_winws_strategy_delete_and_show_call_the_app(capsys, running):
+    api, _ = running
+    api.extra["winws_strategy_get"] = {"id": "my-x", "name": "X", "format": "zapret2", "custom": True,
+                                       "text": Z2_STRATEGY}
+    assert run(capsys, "winws", "strategy-delete", "my-x")[0] == 0
+    assert run(capsys, "winws", "strategy-show", "my-x")[0] == 0
+    assert api.called("winws_strategy_delete") == [["my-x"]]
+    assert api.called("winws_strategy_get") == [["my-x"]]

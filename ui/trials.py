@@ -21,7 +21,7 @@ class TrialOps:
             state = api.winws.state()
             if state.get("external"):
                 raise ChimeraError("err.trial.external")
-            if target not in {s["id"] for s in api.winws.strategies()}:
+            if target not in {s["id"] for s in api.winws.strategies() if s.get("runnable", True)}:
                 raise ChimeraError("err.trial.arguments")
             before = {"running": bool(state.get("running")), "current": state.get("current"),
                       "last_strategy": api.winws.config.get("last_strategy")}

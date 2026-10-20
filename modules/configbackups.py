@@ -229,6 +229,8 @@ def normalize(sid, raw):
             full["secret"] = tg_manager._normalize_secret(full["secret"])
             portable = {"port": full["port"], "advanced": {k: full[k] for k in shareconfig._TG_KEYS}}
         elif sid == "winws":
+            if full["engine"] not in winws_manager.ENGINES:
+                _bad()
             portable = {"strategy": full["last_strategy"], "lists": full["lists"]}
             if full["last_strategy"] is None:
                 portable.pop("strategy")

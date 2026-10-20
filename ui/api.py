@@ -844,7 +844,8 @@ class Api:
                               "enabled", "install", "uninstall", "apply", "reset", "panic", "restore"})
 
     # сверка с апстримом — только сеть, хотя в имени и есть «update»
-    _READ_NAMES = frozenset({"components_check", "hosts_source_check", "upstream_check_updates", "doctor_run", "doctor_report", "providers_list",
+    _READ_NAMES = frozenset({"components_check", "winws_strategy_import", "winws_strategy_check", "hosts_source_check",
+                             "upstream_check_updates", "doctor_run", "doctor_report", "providers_list",
                              "config_export", "config_import_preview", "config_backups", "config_backup_preview", "config_backup_compare", "config_verified",
                               "appearance_preview", "route_explain", "lists_validate", "lists_index",
                               "autotune_catalog", "autotune_diagnose", "autotune_share", "autotune_methods", "data_check",
@@ -1652,6 +1653,53 @@ class Api:
     def winws_log(self, offset=0):
         try:
             return _ok(self.winws.log_read(offset))
+        except Exception as e:
+            return _err(e)
+
+    @_auto_snapshot(('winws',))
+    def winws_set_engine(self, engine):
+        """Движок стратегий: zapret2 (winws2) или zapret1 (winws). Запущенная
+        стратегия перезапускается на новом движке."""
+        try:
+            if self.winws.running and not is_admin():
+                raise ChimeraError("err.admin.winws")
+            return _ok(self.winws.set_engine(engine))
+        except Exception as e:
+            return _err(e)
+
+    # --- свои стратегии (data/strategies) ---------------------------------------
+
+    def winws_strategy_get(self, strategy_id):
+        """Стратегия целиком — для редактора и для копии встроенной."""
+        try:
+            return _ok(self.winws.strategy_get(strategy_id))
+        except Exception as e:
+            return _err(e)
+
+    def winws_strategy_save(self, strategy_id, name, desc, fmt, text):
+        """Создать (strategy_id=None) или переписать свою стратегию."""
+        try:
+            return _ok(self.winws.strategy_save(strategy_id or None, name, desc, fmt, text))
+        except Exception as e:
+            return _err(e)
+
+    def winws_strategy_delete(self, strategy_id):
+        try:
+            return _ok(self.winws.strategy_delete(strategy_id))
+        except Exception as e:
+            return _err(e)
+
+    def winws_strategy_import(self, text):
+        """Чужая стратегия winws1 (.bat или аргументы) в формат редактора. Ничего не сохраняет."""
+        try:
+            return _ok(self.winws.strategy_import(text))
+        except Exception as e:
+            return _err(e)
+
+    def winws_strategy_check(self, text, fmt, engine=None):
+        """Проверить стратегию движком (--dry-run), ничего не запуская."""
+        try:
+            return _ok(self.winws.strategy_check(text, fmt, engine or None))
         except Exception as e:
             return _err(e)
 

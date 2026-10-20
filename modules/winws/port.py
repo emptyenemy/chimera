@@ -658,6 +658,8 @@ def wf_value(val: str, kind: str) -> str:
 
 def winws1_arg(t: str) -> str:
     """Аргумент .bat -> строка стратегии winws1 с плейсхолдерами CHIMERA."""
+    if not t.startswith("--"):
+        raise PortError("не похоже на аргумент winws (нужно «--опция»): %s" % t)
     k, eq, v = t.partition("=")
     if eq and k in WF_OPTS:
         return "%s=%s" % (k, wf_value(v, k[len("--wf-"):]))

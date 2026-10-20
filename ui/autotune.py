@@ -152,7 +152,7 @@ class AutotuneOps:
         return bool(self.api.winws.state().get("external"))
 
     def strategies(self):
-        return [s["id"] for s in self.api.winws.strategies()]
+        return [s["id"] for s in self.api.winws.strategies() if s.get("runnable", True)]
 
     def prepare_strategy(self, services):
         self.api.winws.set_lists(_merged(self._before["winws"]["lists"], services))

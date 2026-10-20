@@ -1,8 +1,12 @@
-"""Запуск zapret2 (winws2) с выбранной стратегией.
+"""Запуск обхода DPI с выбранной стратегией — на zapret2 (winws2) или zapret1 (winws).
 
-Стратегии — файлы strategies/*.txt (один аргумент winws2 на строку, # — коммент,
-плейсхолдеры путей). Движок, lua и WinDivert — компонент winws (modules/components.py):
-программа докачивает их из релиза zapret2 сама, если их нет.
+Стратегии — файлы с одним аргументом на строку (# — коммент, плейсхолдеры путей):
+  • strategies/*.txt         — встроенные, формат winws2;
+  • strategies/winws1/*.txt  — те же стратегии в исходном формате winws1;
+  • data/strategies/*.txt    — свои стратегии пользователя, формат в шапке (# format:).
+Стратегия winws1 на движке zapret2 запускается через перевод (modules/winws/port.py),
+стратегия winws2 на zapret1 — нет: в первом zapret нет lua. Движки — компоненты winws
+и winws1 (modules/components.py): программа докачивает их сама, если их нет.
 
 winws2.exe требует прав администратора (манифест). Наше приложение и так
 поднимается под админом ради hosts/DNS, поэтому Popen стартует без лишнего UAC.
@@ -15,6 +19,7 @@ from modules.fileutil import atomic_write_text
 
 import atexit
 import json
+import os
 from copy import deepcopy
 import re
 import subprocess
@@ -28,8 +33,13 @@ ROOT = Path(__file__).parent.parent.parent
 STRATEGIES_DIR = ROOT / "strategies"
 ASSETS_DIR = STRATEGIES_DIR / "assets"
 HOSTLISTS_DIR = STRATEGIES_DIR / "hostlists"
+WINWS1_STRATEGIES_DIR = STRATEGIES_DIR / "winws1"
+USER_STRATEGIES_DIR = paths.DATA_DIR / "strategies"
 WINWS_DIR = components.path("winws")
 WINWS_EXE = WINWS_DIR / "winws2.exe"
+# движок -> (компонент, exe); формат стратегии совпадает с именем движка
+ENGINES = {"zapret2": ("winws", "winws2.exe"), "zapret1": ("winws1", "winws.exe")}
+USER_PREFIX = "my-"  # свои стратегии не пересекаются со встроенными по id
 LOG_PATH = paths.log_path("winws.log")
 paths.migrate(Path(__file__).parent / "winws.log", LOG_PATH)
 STATE_PATH = paths.data_path("winws.json")
@@ -49,9 +59,10 @@ IPSET_PLACEHOLDER = "203.0.113.113/32"
 # last_strategy — последняя успешно запущенная стратегия (восстанавливается в UI и
 # для автозапуска); autostart — поднимать её при старте программы (нужен админ);
 # lists — какие списки (lists/*.txt) гнать через winws — пишутся в list-general-user.txt.
-DEFAULTS = {"last_strategy": None, "autostart": False, "lists": []}
+# engine — каким движком запускать стратегии (zapret2 | zapret1).
+DEFAULTS = {"last_strategy": None, "autostart": False, "lists": [], "engine": "zapret2"}
 
-_META_RE = re.compile(r"^#\s*(name|desc|source|order)\s*:\s*(.+)$", re.I)
+_META_RE = re.compile(r"^#\s*(name|desc|source|order|format)\s*:\s*(.+)$", re.I)
 
 
 def _abs_posix(p: Path) -> str:
@@ -59,12 +70,30 @@ def _abs_posix(p: Path) -> str:
     return str(p.resolve()).replace("\\", "/")
 
 
-def _placeholders() -> dict[str, str]:
+def _engine_dir(engine: str) -> Path:
+    return WINWS_DIR if engine == "zapret2" else components.path(ENGINES[engine][0])
+
+
+def _engine_exe(engine: str) -> Path:
+    return _engine_dir(engine) / ENGINES[engine][1]
+
+
+def _placeholders(engine: str = "zapret2") -> dict[str, str]:
     return {
-        "{WINWS}": _abs_posix(WINWS_DIR),
+        "{WINWS}": _abs_posix(_engine_dir(engine)),
         "{ASSETS}": _abs_posix(ASSETS_DIR),
         "{LISTS}": _abs_posix(HOSTLISTS_DIR),
     }
+
+
+def _uses_tcp_ts(args: list[str]) -> bool:
+    """Стратегия правит TCP timestamp: tcp_ts у winws2, fooling=ts у winws1."""
+    return any(":tcp_ts" in a or (a.startswith("--dpi-desync-fooling=")
+                                   and "ts" in a.split("=", 1)[1].split(",")) for a in args)
+
+
+def _clean_lines(text: str) -> list[str]:
+    return [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
 
 
 def _enable_tcp_timestamps() -> None:
@@ -89,10 +118,15 @@ def _system_pids() -> list[int]:
     требует прав админа), а не tasklist: тот же охват процессов, но без
     подпроцесса cmd.exe на каждый опрос (хаб дёргает это каждые 2-3 c).
     """
-    try:
-        return winproc.pids_by_name(WINWS_EXE.name)
-    except OSError:
-        return []
+    # оба движка: winws.exe первого zapret (наш или, например, служба Flowseal)
+    # держит тот же WinDivert и мешает второму так же, как свой winws2
+    pids = []
+    for _component, exe in ENGINES.values():
+        try:
+            pids += winproc.pids_by_name(exe)
+        except OSError:
+            pass
+    return pids
 
 
 # WinDivert ставит драйвер ОТДЕЛЬНОЙ службой ядра в SCM. Убить winws2 мало —
@@ -174,7 +208,7 @@ class WinwsManager:
         from modules.configbackups import normalize
         target = normalize("winws", config)
         strategy = target["last_strategy"]
-        if strategy is not None and not (STRATEGIES_DIR / f"{strategy}.txt").exists():
+        if strategy is not None and not self.strategy_exists(strategy):
             raise ChimeraFileNotFoundError('err.winws.manager.no_strategy', p0=strategy)
         running = self.running
         if running and not self._ours_alive:
@@ -211,7 +245,7 @@ class WinwsManager:
     def select_strategy(self, strategy_id: str) -> dict:
         """Запоминает стратегию как последнюю, ничего не запуская и не перезапуская
         (например, при импорте чужого конфига: запуск — решение пользователя)."""
-        if not (STRATEGIES_DIR / f"{strategy_id}.txt").exists():
+        if not self.strategy_exists(strategy_id):
             raise ChimeraFileNotFoundError('err.winws.manager.no_strategy', p0=strategy_id)
         self._save({**self.config, "last_strategy": strategy_id})
         return self.state()
@@ -237,19 +271,75 @@ class WinwsManager:
         sid = self.config.get("last_strategy")
         if not self.config.get("autostart") or not sid:
             return None
-        if not (STRATEGIES_DIR / f"{sid}.txt").exists():
+        if not self.strategy_exists(sid):
             return None
         return self.start(sid)
 
     # --- стратегии -----------------------------------------------------------
 
-    def _strategy_path(self, strategy_id: str) -> Path:
+    @property
+    def engine(self) -> str:
+        engine = self.config.get("engine")
+        return engine if isinstance(engine, str) and engine in ENGINES else "zapret2"
+
+    def set_engine(self, engine: str) -> dict:
+        """Переключить движок. Запущенная стратегия перезапускается на новом, если она
+        на нём запускается; иначе winws останавливается — молча гонять старый нельзя."""
+        if engine not in ENGINES:
+            raise ChimeraValueError('err.winws.engine_unknown', p0=engine)
+        if engine == self.engine:
+            return self.state()
+        sid = self._current if self._ours_alive else None
+        self._save({**self.config, "engine": engine})
+        if sid:
+            src = self._source(sid, engine)
+            if src is not None and self._runnable(src["format"], engine):
+                self.start(sid)
+            else:
+                self.stop()
+        return self.state()
+
+    # --- источники стратегий ---------------------------------------------------
+
+    @staticmethod
+    def _check_id(strategy_id: str) -> None:
         if not re.fullmatch(r"[A-Za-z0-9._-]+", strategy_id or ""):
             raise ChimeraValueError('err.winws.manager.invalid_strategy_id')
+
+    @staticmethod
+    def _runnable(fmt: str, engine: str) -> bool:
+        """Стратегия winws2 (lua) на zapret1 не запускается; winws1 на zapret2 — через перевод."""
+        return not (engine == "zapret1" and fmt == "zapret2")
+
+    def _source(self, strategy_id: str, engine: str | None = None) -> dict | None:
+        """Файл стратегии для движка: {path, format, custom} или None — её нет.
+        Свою стратегию отдаём на любом движке: запустится ли она, решает _runnable."""
+        self._check_id(strategy_id)
+        engine = engine or self.engine
+        if strategy_id.startswith(USER_PREFIX):
+            path = USER_STRATEGIES_DIR / f"{strategy_id}.txt"
+            if not path.exists():
+                return None
+            fmt = self._parse_meta(path).get("format")
+            return {"path": path, "format": fmt if fmt in ENGINES else "zapret2", "custom": True}
+        if engine == "zapret1":
+            path = WINWS1_STRATEGIES_DIR / f"{strategy_id}.txt"
+            return {"path": path, "format": "zapret1", "custom": False} if path.exists() else None
         path = STRATEGIES_DIR / f"{strategy_id}.txt"
-        if not path.exists():
+        return {"path": path, "format": "zapret2", "custom": False} if path.exists() else None
+
+    def strategy_exists(self, strategy_id: str) -> bool:
+        """Есть ли стратегия хоть на одном движке (для восстановления выбора)."""
+        try:
+            return any(self._source(strategy_id, e) is not None for e in ENGINES)
+        except ChimeraValueError:
+            return False
+
+    def _strategy_path(self, strategy_id: str) -> Path:
+        src = self._source(strategy_id)
+        if src is None:
             raise ChimeraFileNotFoundError('err.winws.manager.strategy_was_not_found', p0=f'{strategy_id!r}')
-        return path
+        return src["path"]
 
     def _parse_meta(self, path: Path) -> dict:
         meta = {"id": path.stem, "name": path.stem, "desc": "", "source": "", "order": "999"}
@@ -262,41 +352,180 @@ class WinwsManager:
         return meta
 
     def strategies(self) -> list[dict]:
-        """Список стратегий, отсортированный по полю `order` шапки (затем по id)."""
-        if not STRATEGIES_DIR.exists():
-            return []
-        metas = [self._parse_meta(p) for p in STRATEGIES_DIR.glob("*.txt")]
+        """Стратегии текущего движка — встроенные по полю `order` шапки, затем свои.
+
+        Свои стратегии формата winws2 на движке zapret1 тоже в списке, но с
+        runnable=False: пусть пользователь видит, куда они делись."""
+        engine = self.engine
+        builtin_dir = WINWS1_STRATEGIES_DIR if engine == "zapret1" else STRATEGIES_DIR
+        metas = []
+        if builtin_dir.exists():
+            for p in builtin_dir.glob("*.txt"):
+                metas.append({**self._parse_meta(p), "format": engine, "custom": False, "runnable": True})
+        if USER_STRATEGIES_DIR.exists():
+            for p in USER_STRATEGIES_DIR.glob(f"{USER_PREFIX}*.txt"):
+                meta = self._parse_meta(p)
+                fmt = meta.get("format") if meta.get("format") in ENGINES else "zapret2"
+                metas.append({**meta, "format": fmt, "custom": True, "order": "10000",
+                              "runnable": not (engine == "zapret1" and fmt == "zapret2")})
 
         def key(m):
             try:
                 o = int(m.get("order", 999))
             except (TypeError, ValueError):
                 o = 999
-            return (o, m["id"])
+            return (o, m["name"].casefold() if m["custom"] else m["id"])
 
         return sorted(metas, key=key)
 
-    def build_args(self, strategy_id: str) -> list[str]:
-        """Аргументы winws2 из файла стратегии (без самого exe)."""
+    def _engine_lines(self, lines: list[str], fmt: str, engine: str) -> list[str]:
+        """Строки стратегии -> строки для движка (с плейсхолдерами)."""
+        if fmt == engine:
+            return lines
+        if fmt == "zapret2":
+            raise ChimeraValueError('err.winws.zapret2_strategy_on_zapret1')
+        from . import port
+        try:
+            return port.translate(lines)
+        except port.PortError as e:
+            raise ChimeraValueError('err.winws.port_failed', p0=str(e)) from e
+
+    def build_args(self, strategy_id: str, engine: str | None = None) -> list[str]:
+        """Аргументы движка из файла стратегии (без самого exe)."""
+        engine = engine or self.engine
+        src = self._source(strategy_id, engine)
+        if src is None:
+            raise ChimeraFileNotFoundError('err.winws.manager.strategy_was_not_found', p0=f'{strategy_id!r}')
+        lines = _clean_lines(src["path"].read_text(encoding="utf-8"))
+        return self._finalize(self._engine_lines(lines, src["format"], engine), engine)
+
+    def _finalize(self, lines: list[str], engine: str) -> list[str]:
+        """Плейсхолдеры путей, режим ipset и game-фильтр."""
         from . import filters
-        path = self._strategy_path(strategy_id)
-        subs = _placeholders()
+        subs = _placeholders(engine)
         # «Любой IP»: ipset-all пуст, а zapret считает ограничение по IP снятым, только
         # когда пусты ВСЕ ipset профиля. Наш ipset-user с заглушкой это ограничение бы
         # вернул, и «любой» работал бы как «нет» — поэтому в этом режиме его не подключаем.
         any_ip = filters.ipset_state() == "any"
         user_ipset = "--ipset=" + subs["{LISTS}"] + "/" + USER_IPSET_PATH.name
-        lines: list[str] = []
-        for raw in path.read_text(encoding="utf-8").splitlines():
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
+        out: list[str] = []
+        for line in lines:
             for ph, val in subs.items():
                 line = line.replace(ph, val)
             if any_ip and line == user_ipset:
                 continue
-            lines.append(line)
-        return self._apply_game_filter(lines)
+            out.append(line)
+        return self._apply_game_filter(out)
+
+    # --- свои стратегии --------------------------------------------------------
+
+    def strategy_get(self, strategy_id: str) -> dict:
+        """Стратегия целиком для редактора: шапка отдельно, тело как есть.
+
+        Встроенную отдаём в формате текущего движка — из неё делают свою копию."""
+        src = self._source(strategy_id)
+        if src is None:
+            raise ChimeraFileNotFoundError('err.winws.manager.strategy_was_not_found', p0=f'{strategy_id!r}')
+        meta = self._parse_meta(src["path"])
+        body = [ln for ln in src["path"].read_text(encoding="utf-8").splitlines()
+                if not _META_RE.match(ln.strip())]
+        while body and not body[0].strip():
+            body.pop(0)
+        return {"id": strategy_id, "name": meta["name"], "desc": meta.get("desc", ""),
+                "format": src["format"], "custom": src["custom"], "text": "\n".join(body).rstrip() + "\n"}
+
+    def strategy_save(self, strategy_id: str | None, name: str, desc: str, fmt: str, text: str) -> dict:
+        """Создать (strategy_id=None) или переписать свою стратегию. -> её запись +
+        warning, если стратегию winws1 нельзя перевести для zapret2 (на zapret1 она
+        при этом запускается)."""
+        name = " ".join(str(name or "").split())
+        desc = " ".join(str(desc or "").split())
+        if not name:
+            raise ChimeraValueError('err.winws.strategy_name_empty')
+        if fmt not in ENGINES:
+            raise ChimeraValueError('err.winws.engine_unknown', p0=fmt)
+        text = str(text or "")
+        lines = _clean_lines(text)
+        if not lines:
+            raise ChimeraValueError('err.winws.strategy_empty')
+        bad = next((ln for ln in lines if not ln.startswith("--")), None)
+        if bad is not None:
+            raise ChimeraValueError('err.winws.strategy_bad_line', p0=bad)
+        if strategy_id is None:
+            strategy_id = self._new_id(name)
+        elif not strategy_id.startswith(USER_PREFIX):
+            raise ChimeraValueError('err.winws.strategy_builtin')
+        self._check_id(strategy_id)
+        warning = None
+        if fmt == "zapret1":
+            try:
+                self._engine_lines(lines, "zapret1", "zapret2")
+            except ChimeraValueError as e:
+                warning = str(e)
+        header = [f"# name: {name}"] + ([f"# desc: {desc}"] if desc else []) + [f"# format: {fmt}", ""]
+        # «# name:» и прочие поля шапки в теле перебили бы заданные сейчас — их выкидываем
+        body = [ln.rstrip() for ln in text.replace("\r\n", "\n").split("\n") if not _META_RE.match(ln.strip())]
+        USER_STRATEGIES_DIR.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(USER_STRATEGIES_DIR / f"{strategy_id}.txt", "\n".join(header + body).rstrip() + "\n")
+        return {**self.strategy_get(strategy_id), "warning": warning}
+
+    @staticmethod
+    def _new_id(name: str) -> str:
+        slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:32] or "strategy"
+        base = f"{USER_PREFIX}{slug}"
+        sid, n = base, 2
+        while (USER_STRATEGIES_DIR / f"{sid}.txt").exists():
+            sid, n = f"{base}-{n}", n + 1
+        return sid
+
+    def strategy_delete(self, strategy_id: str) -> dict:
+        """Удалить свою стратегию. Работающий на ней winws не трогаем, но выбор
+        и автозапуск с неё снимаем — файла больше нет."""
+        self._check_id(strategy_id)
+        if not strategy_id.startswith(USER_PREFIX):
+            raise ChimeraValueError('err.winws.strategy_builtin')
+        path = USER_STRATEGIES_DIR / f"{strategy_id}.txt"
+        if not path.exists():
+            raise ChimeraFileNotFoundError('err.winws.manager.strategy_was_not_found', p0=f'{strategy_id!r}')
+        path.unlink()
+        if self.config.get("last_strategy") == strategy_id:
+            self._save({**self.config, "last_strategy": None})
+        return self.state()
+
+    @staticmethod
+    def strategy_import(text: str) -> dict:
+        """Чужая стратегия winws1 — .bat целиком или аргументы — в формат редактора."""
+        from . import port
+        try:
+            lines = port.parse_bat(str(text or ""))
+        except port.PortError as e:
+            raise ChimeraValueError('err.winws.port_failed', p0=str(e)) from e
+        if not lines:
+            raise ChimeraValueError('err.winws.strategy_empty')
+        return {"format": "zapret1", "text": "\n".join(lines) + "\n"}
+
+    def strategy_check(self, text: str, fmt: str, engine: str | None = None) -> dict:
+        """Проверить стратегию самим движком (--dry-run): опции и доступность файлов.
+        Lua-синтаксис winws2 --dry-run не проверяет. Движок при необходимости докачивается."""
+        engine = engine or self.engine
+        if fmt not in ENGINES or engine not in ENGINES:
+            raise ChimeraValueError('err.winws.engine_unknown', p0=fmt if fmt not in ENGINES else engine)
+        args = self._finalize(self._engine_lines(_clean_lines(text), fmt, engine), engine)
+        components.ensure(ENGINES[engine][0])
+        exe = _engine_exe(engine)
+        # --dry-run не открывает WinDivert, и права админа ему не нужны; RunAsInvoker
+        # снимает требование манифеста, иначе без повышения exe не запустится вовсе
+        env = {**os.environ, "__COMPAT_LAYER": "RunAsInvoker"}
+        try:
+            r = subprocess.run([str(exe), "--dry-run", *args], capture_output=True, text=True, timeout=30,
+                               cwd=str(exe.parent), env=env, creationflags=subprocess.CREATE_NO_WINDOW,
+                               encoding="utf-8", errors="replace")
+        except (OSError, subprocess.SubprocessError) as e:
+            raise ChimeraRuntimeError('err.winws.manager.could_not_start_winws2', p0=e) from e
+        out = [ln.strip() for ln in (r.stdout + r.stderr).splitlines() if ln.strip()]
+        diag = [ln for ln in out if ln.lower().startswith(("winws2:", "winws:"))] or out[-3:]
+        return {"ok": r.returncode == 0, "engine": engine, "message": " | ".join(diag),
+                "translated": fmt != engine}
 
     @staticmethod
     def _apply_game_filter(lines: list[str]) -> list[str]:
@@ -366,12 +595,14 @@ class WinwsManager:
                 # _kill_leftovers), но службу WinDivert НЕ удаляем — новый инстанс её
                 # переиспользует. Иначе delete+пересоздание драйвера флакает.
                 self.stop(clean_divert=False)
+            engine = self.engine
+            args = self.build_args(strategy_id, engine)
             # нет движка (первый запуск, папку удалили) — докачиваем закреплённый релиз
-            components.ensure("winws")
-            if not WINWS_EXE.exists():
+            components.ensure(ENGINES[engine][0])
+            exe = _engine_exe(engine)
+            if not exe.exists():
                 raise ChimeraFileNotFoundError('err.winws.manager.winws2_exe_was_not_found_check_bin_zapret_win_bu')
-            args = self.build_args(strategy_id)
-            if any(":tcp_ts" in a for a in args):
+            if _uses_tcp_ts(args):
                 _enable_tcp_timestamps()
             self._error = None
             # вывод winws2 — в файл, не в PIPE: процесс долгоживущий и болтливый,
@@ -379,8 +610,8 @@ class WinwsManager:
             self._log = open(LOG_PATH, "w", encoding="utf-8")
             try:
                 self._proc = subprocess.Popen(
-                    [str(WINWS_EXE), *args],
-                    cwd=str(WINWS_DIR),  # рядом WinDivert.dll/драйвер
+                    [str(exe), *args],
+                    cwd=str(exe.parent),  # рядом WinDivert.dll/драйвер
                     stdout=self._log,
                     stderr=subprocess.STDOUT,
                     creationflags=subprocess.CREATE_NO_WINDOW,
@@ -412,7 +643,7 @@ class WinwsManager:
         попадёт простыня help'а, а не причина. Берём именно строки `winws2: ...`.
         """
         lines = LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()
-        diag = [ln.strip() for ln in lines if ln.strip().lower().startswith("winws2:")]
+        diag = [ln.strip() for ln in lines if ln.strip().lower().startswith(("winws2:", "winws:"))]
         if not diag:  # неизвестный формат — отдаём последние непустые строки
             diag = [ln.strip() for ln in lines if ln.strip()][-4:]
         detail = " | ".join(diag) if diag else _tr('msg.modules.winws.manager.no_output')
@@ -455,13 +686,14 @@ class WinwsManager:
     def _kill_leftovers() -> None:
         if not _system_pids():
             return
-        try:
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/IM", WINWS_EXE.name],
-                capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
-            )
-        except OSError:
-            pass
+        for _component, exe in ENGINES.values():
+            try:
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/IM", exe],
+                    capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+            except OSError:
+                pass
         # ЖДЁМ фактической смерти: иначе следующий winws2 стартует, пока старый ещё
         # держит wf-фильтр, ловит wf-dup-check и падает (код 1), хотя «capture is
         # started» уже залогировал. Без этого переключение/рестарт флакают.
@@ -494,7 +726,7 @@ class WinwsManager:
 
     def version(self) -> str | None:
         """Версия установленного zapret2 (тег релиза) — для отображения в UI."""
-        inst = components.installed("winws")
+        inst = components.installed(ENGINES[self.engine][0])
         return inst and inst["version"]
 
     def state(self) -> dict:
@@ -520,5 +752,7 @@ class WinwsManager:
             # статус драйвера WinDivert (служба ядра живёт отдельно от winws2):
             "windivert": _divert_status(),  # RUNNING / STOPPED / None
             "version": self.version(),
+            "engine": self.engine,
+            "engines": {e: components.installed(c) is not None for e, (c, _exe) in ENGINES.items()},
             "error": self._error,
         }

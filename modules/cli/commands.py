@@ -13,6 +13,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from modules import changelog, configbackups, control, errors, i18n, paths
 from modules.cli import client as cl
@@ -291,6 +292,49 @@ def h_components_update(ctx, act, ns):
     state = _components(ctx, "components_check", None)
     names = [item["name"] for item in state["items"] if item.get("update") or not item.get("present")]
     return Result([_components(ctx, "components_install", n, "latest") for n in names])
+
+
+# --- свои стратегии winws ----------------------------------------------------------------------
+# Текст стратегии агент держит файлом: команда читает его сама, а программе уходит текст.
+
+def _strategy_file(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8-sig")
+    except OSError as e:
+        raise CliError.of("cli.err.file_read", "not_found", 1, path=path, error=str(e)) from e
+
+
+def _guess_format(text: str) -> str:
+    """Формат по содержимому: --lua-desync бывает только у winws2."""
+    return "zapret2" if "--lua-desync" in text or "--lua-init" in text else "zapret1"
+
+
+def h_winws_strategy_import(ctx, act, ns):
+    text = _strategy_file(ns["a0"])
+    if ctx.running():
+        data = ctx.call("winws_strategy_import", text)
+    else:
+        from modules.winws.manager import WinwsManager
+        try:
+            data = WinwsManager.strategy_import(text)
+        except ChimeraError as e:
+            raise Usage.of(e.code, **e.params) from None
+    return Result(data, data["text"].splitlines())
+
+
+def h_winws_strategy_check(ctx, act, ns):
+    text = _strategy_file(ns["a0"])
+    fmt = ns.get("a1") or _guess_format(text)
+    data = ctx.call("winws_strategy_check", text, fmt, ns.get("a2"))
+    return Result(data, [data["message"] or ("ok" if data["ok"] else "error")], exit_code=0 if data["ok"] else 1)
+
+
+def h_winws_strategy_save(ctx, act, ns):
+    text = _strategy_file(ns["a1"])
+    fmt = ns.get("a2") or _guess_format(text)
+    data = ctx.call("winws_strategy_save", ns.get("a3"), ns["a0"], ns.get("a4") or "", fmt, text)
+    lines = [data["id"]] + ([data["warning"]] if data.get("warning") else [])
+    return Result(data, lines)
 
 
 def h_sources_check(ctx, act, ns):
@@ -987,7 +1031,9 @@ HANDLERS = {
     "status": h_status, "version": h_version, "start": h_start, "tui": h_tui, "stop": h_stop, "restart": h_restart,
     "sources_check": h_sources_check, "components_update": h_components_update,
     "components_state": h_components_state, "components_check": h_components_check,
-    "components_install": h_components_install, "config_get": h_config_get, "config_set": h_config_set,
+    "components_install": h_components_install,
+    "winws_strategy_import": h_winws_strategy_import, "winws_strategy_check": h_winws_strategy_check,
+    "winws_strategy_save": h_winws_strategy_save, "config_get": h_config_get, "config_set": h_config_set,
     "lang_show": h_lang_show, "lang_set": h_lang_set, "lang_catalog": h_lang_catalog,
     "winws_strategies": h_winws_strategies, "winws_start": h_winws_start, "proxy_link": h_proxy_link, "tg_link": h_tg_link,
     "tg_config": h_tg_config, "tg_advanced": h_tg_advanced, "hosts_assign": h_hosts_assign,

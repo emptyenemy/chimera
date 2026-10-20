@@ -89,6 +89,12 @@
 | Стратегии → «Запустить» / Обзор → включатель | `chimera winws start [стратегия]` | system |
 | Стратегии / Обзор → «Остановить» | `chimera winws stop` | system |
 | Стратегии → автозапуск | `chimera winws autostart <on|off>` | app |
+| Стратегии → «Движок» | `chimera winws engine <zapret2|zapret1>` | system |
+| Стратегии → стратегия → «Открыть» | `chimera winws strategy-show <стратегия>` | read |
+| Стратегии → «Своя стратегия» → «Импорт .bat» | `chimera winws strategy-import <файл>` | read |
+| Стратегии → своя стратегия → «Проверить» | `chimera winws strategy-check <файл> [--format <format>] [--engine <engine>]` | read |
+| Стратегии → «Своя стратегия» → «Сохранить» | `chimera winws strategy-save <имя> <файл> [--format <format>] [--id <id>] [--desc <desc>]` | app |
+| Стратегии → своя стратегия → «Удалить» | `chimera winws strategy-delete <стратегия>` | app |
 | Стратегии → выбор списков | `chimera winws lists [списки…]` | app |
 | Стратегии → фильтры | `chimera winws filters` | read |
 | Стратегии → Game-фильтр | `chimera winws game <off|all|tcp|udp> [--tcp <tcp>] [--udp <udp>]` | system |
@@ -668,6 +674,74 @@ chimera winws stop
 
 ```
 chimera winws autostart on
+```
+
+#### `chimera winws engine <zapret2|zapret1>`
+
+Движок стратегий: zapret2 (winws2, по умолчанию) или zapret1 (winws из первого zapret: стратегии под winws1, например Flowseal, идут как есть, без перевода). Запущенная стратегия перезапускается на новом движке; если на нём её не запустить — останавливается. Нужный движок скачивается сам. Уровень: изменение системы.
+
+- `движок` — choice
+
+```
+chimera winws engine zapret1
+```
+
+#### `chimera winws strategy-show <стратегия>`
+
+Показать стратегию целиком: шапку, формат (zapret1 или zapret2) и аргументы. Встроенная показывается в формате текущего движка — из неё удобно сделать свою. Уровень: чтение.
+
+- `стратегия` — str
+
+```
+chimera winws strategy-show general
+chimera winws strategy-show my-mine --json
+```
+
+#### `chimera winws strategy-import <файл>`
+
+Перевести чужую стратегию winws1 — .bat целиком (как у Flowseal) или просто аргументы — в формат Chimera: %BIN%, %LISTS% и игровые порты превращаются в плейсхолдеры. Ничего не сохраняет: вывод можно сохранить командой strategy-save. Уровень: чтение. Работает и без запущенной Chimera.
+
+- `файл` — str
+
+```
+chimera winws strategy-import "general (ALT).bat"
+```
+
+#### `chimera winws strategy-check <файл> [--format <format>] [--engine <engine>]`
+
+Проверить файл стратегии самим движком (--dry-run): опции и доступность файлов, ничего не запуская. Стратегия winws1 на zapret2 проверяется вместе с переводом. Код 1 — движок стратегию не принял. Уровень: чтение.
+
+- `файл` — str
+- `--format` — choice
+- `--engine` — choice
+
+```
+chimera winws strategy-check my.txt --format zapret1 --engine zapret2
+```
+
+#### `chimera winws strategy-save <имя> <файл> [--format <format>] [--id <id>] [--desc <desc>]`
+
+Сохранить свою стратегию из файла (один аргумент на строку, # — комментарий). Без --id создаётся новая, с --id переписывается своя. Формат определяется по содержимому, если не задан. Стратегия winws1, которую нельзя перевести для zapret2, сохраняется с предупреждением: на zapret1 она работает. Уровень: изменение приложения.
+
+- `имя` — str
+- `файл` — str
+- `--format` — choice
+- `--id` — str
+- `--desc` — str
+
+```
+chimera winws strategy-save "My ALT" my.txt --format zapret1
+chimera winws strategy-save "My ALT" my.txt --id my-my-alt
+```
+
+#### `chimera winws strategy-delete <стратегия>`
+
+Удалить свою стратегию. Встроенные удалить нельзя. Уровень: изменение приложения.
+
+- `стратегия` — str
+
+```
+chimera winws strategy-delete my-my-alt
 ```
 
 #### `chimera winws lists [списки…]`
