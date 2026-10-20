@@ -52,6 +52,9 @@ strategies/hostlists/list-general-user.txt
 # IP и подсети из тех же списков — вторая половина того же выбора, уезжает в ipset
 # вместо хостлиста (modules/winws/manager._regenerate_user_hostlist)
 strategies/hostlists/ipset-user.txt
+# «всегда напрямую» — исключения для winws (modules/winws/manager.refresh_direct)
+strategies/hostlists/list-direct-user.txt
+strategies/hostlists/ipset-direct-user.txt
 
 # Local config (auto-создаётся с дефолтами, modules/appconfig.py)
 config.json

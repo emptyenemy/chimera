@@ -50,6 +50,11 @@ paths.migrate(Path(__file__).parent / "state.json", STATE_PATH)  # разовы�
 # подсети — в ipset (hostlist матчится по SNI/Host, IP-литерал туда не попадает).
 USER_HOSTLIST_PATH = HOSTLISTS_DIR / "list-general-user.txt"
 USER_IPSET_PATH = HOSTLISTS_DIR / "ipset-user.txt"
+# «Всегда напрямую»: домены и подсети, которые ни один профиль ни одной стратегии не
+# трогает. Подключаются исключениями в каждый профиль (_finalize), winws перечитывает
+# их на ходу. Суффикс -user — обновление данных такие файлы не перезаписывает.
+DIRECT_HOSTLIST_PATH = HOSTLISTS_DIR / "list-direct-user.txt"
+DIRECT_IPSET_PATH = HOSTLISTS_DIR / "ipset-direct-user.txt"
 
 # Пустой ipset-файл zapret трактует как «ограничения по IP нет» — то есть профиль
 # начал бы бить по ВСЕМУ трафику. Поэтому «пусто» кодируем заглушкой из TEST-NET-3,
@@ -171,6 +176,14 @@ def _divert_status_ps() -> str | None:
 
 
 class WinwsManager:
+    # с какими исключениями «напрямую» поднят текущий процесс: (есть домены, есть подсети)
+    _direct_shape = (False, False)
+
+    @staticmethod
+    def direct() -> tuple[list[str], list[str]]:
+        """«Всегда напрямую»: (домены, подсети). Подменяет Api — списки выбирают у прокси."""
+        return [], []
+
     def __init__(self):
         self._proc: subprocess.Popen | None = None
         self._current: str | None = None
@@ -249,6 +262,20 @@ class WinwsManager:
             raise ChimeraFileNotFoundError('err.winws.manager.no_strategy', p0=strategy_id)
         self._save({**self.config, "last_strategy": strategy_id})
         return self.state()
+
+    def refresh_direct(self) -> None:
+        """Переложить «всегда напрямую» в файлы исключений. Запущенный winws перечитает
+        их сам; перезапуск нужен, только когда исключение появилось или пропало —
+        пустые списки в аргументы не подключаются."""
+        dom, nets = self._write_direct()
+        if self._ours_alive and self._current and self._direct_shape != (bool(dom), bool(nets)):
+            self.start(self._current)
+
+    def _write_direct(self) -> tuple[list[str], list[str]]:
+        dom, nets = self.direct()
+        atomic_write_text(DIRECT_HOSTLIST_PATH, ("\n".join(dom) + "\n") if dom else "")
+        atomic_write_text(DIRECT_IPSET_PATH, ("\n".join(nets) + "\n") if nets else "")
+        return dom, nets
 
     def refresh_user_lists(self) -> None:
         """Перекладывает текущие списки в файлы winws2 (когда изменилось содержимое
@@ -408,13 +435,21 @@ class WinwsManager:
         # вернул, и «любой» работал бы как «нет» — поэтому в этом режиме его не подключаем.
         any_ip = filters.ipset_state() == "any"
         user_ipset = "--ipset=" + subs["{LISTS}"] + "/" + USER_IPSET_PATH.name
+        # исключения «всегда напрямую» — в конец каждого профиля, если есть что исключать
+        dom, nets = self.direct()
+        direct = ((["--hostlist-exclude=" + _abs_posix(DIRECT_HOSTLIST_PATH)] if dom else [])
+                  + (["--ipset-exclude=" + _abs_posix(DIRECT_IPSET_PATH)] if nets else []))
         out: list[str] = []
         for line in lines:
             for ph, val in subs.items():
                 line = line.replace(ph, val)
             if any_ip and line == user_ipset:
                 continue
+            if line == "--new":
+                out += direct
             out.append(line)
+        out += direct
+        self._direct_shape = (bool(dom), bool(nets))
         return self._apply_game_filter(out)
 
     # --- свои стратегии --------------------------------------------------------
@@ -596,6 +631,7 @@ class WinwsManager:
                 # переиспользует. Иначе delete+пересоздание драйвера флакает.
                 self.stop(clean_divert=False)
             engine = self.engine
+            self._write_direct()  # файлы исключений должны быть до старта
             args = self.build_args(strategy_id, engine)
             # нет движка (первый запуск, папку удалили) — докачиваем закреплённый релиз
             components.ensure(ENGINES[engine][0])

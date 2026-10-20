@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 
 from .. import dns_providers, paths
-from ..domains import split_lists
+from ..domains import covered_by, split_lists
 from . import static_providers
 from .background import DEFAULT_OPTIONS as BACKGROUND_DEFAULTS
 from .background import HostsBackground
@@ -101,6 +101,12 @@ class HostsManager:
         # один фоновый поток на автообновление/чекер/автопереключение — см. background.py.
         # Api стартует его в __init__ и гасит в shutdown(); сам по себе он не крутится.
         self.background = HostsBackground(self)
+
+    @staticmethod
+    def direct() -> list[str]:
+        """«Всегда напрямую»: домены, которые не подменяются через hosts ни одним
+        провайдером. Подменяет Api — общий слой direct-списков."""
+        return []
 
     def start_background(self) -> None:
         self.background.start()
@@ -347,6 +353,7 @@ class HostsManager:
         if not is_admin():
             raise ChimeraPermissionError('err.hosts.manager.administrator_rights_are_required_to_write_hosts')
         groups, all_entries, unavailable = [], [], []
+        direct = set(self.direct())
         for provider_id, lists in plan.items():
             provider = self.get_provider(provider_id)
             if provider.get("type") == "static":
@@ -363,6 +370,8 @@ class HostsManager:
                 # и прокси (ip_cidr).
                 domains, _ = split_lists(lists)
                 entries = resolve_domains(domains, provider.get("doh"), provider.get("servers"))
+            if direct:
+                entries = [e for e in entries if not covered_by(e["host"], direct)]
             entries = [dict(e) for e in entries]
             for e in entries:
                 e["provider"] = provider_id

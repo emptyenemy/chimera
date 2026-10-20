@@ -342,6 +342,16 @@ def split_entries(entries: list[str]) -> tuple[list[str], list[str]]:
     return domains, nets
 
 
+def covered_by(host: str, suffixes) -> bool:
+    """Домен совпадает с одним из суффиксов или лежит под ним: a.b.ru покрыт b.ru и ru."""
+    host = (host or "").lower().strip(".")
+    while host:
+        if host in suffixes:
+            return True
+        host = host.partition(".")[2]
+    return False
+
+
 def split_lists(names: list[str]) -> tuple[list[str], list[str]]:
     """split_entries() поверх объединения нескольких списков."""
     return split_entries(load_lists(names))

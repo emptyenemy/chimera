@@ -140,11 +140,20 @@ class Idle:
     def assignments(self):
         return {}
 
+    def refresh_direct(self):
+        self.refreshed = True
+
+    def state(self):
+        return {"applied": False}
+
 
 def test_editing_a_direct_list_reloads_the_proxy_and_deleting_it_drops_it():
     proxy = Proxy()
     assert liveapply.consumers(["Banks"], Idle(), proxy, Idle()) == ["proxy"]
-    liveapply.lists_changed(["banks"], Idle(), proxy, Idle())
+    winws = Idle()
+    liveapply.lists_changed(["banks"], winws, proxy, Idle())
+    # «всегда напрямую» уважает и winws: файлы исключений перекладываются сразу
+    assert winws.refreshed
     liveapply.lists_removed("banks", Idle(), proxy, Idle())
     assert proxy.calls == ["reload", ("set_lists", []), ("set_direct_lists", ["banks"])]
 

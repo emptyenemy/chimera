@@ -35,6 +35,8 @@ def live(monkeypatch, tmp_path):
     monkeypatch.setattr(tg_mod, "STATE_PATH", data / "tgproxy.json")
     monkeypatch.setattr(winws_mod, "STATE_PATH", data / "winws.json")
     monkeypatch.setattr(winws_mod, "STRATEGIES_DIR", strategies)
+    monkeypatch.setattr(winws_mod, "DIRECT_HOSTLIST_PATH", strategies / "list-direct-user.txt")
+    monkeypatch.setattr(winws_mod, "DIRECT_IPSET_PATH", strategies / "ipset-direct-user.txt")
     monkeypatch.setattr(filters, "IPSET_FILE", strategies / "ipset-all.txt")
     monkeypatch.setattr(filters, "IPSET_BACKUP", strategies / "ipset-all.txt.backup")
     monkeypatch.setattr(api_mod, "is_admin", lambda: True)

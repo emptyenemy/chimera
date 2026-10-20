@@ -44,16 +44,30 @@ def consumers(names: Iterable[str], winws, proxy, hosts) -> list[str]:
     return [m for m, u in zip(("winws", "proxy", "hosts"), used, strict=True) if u]
 
 
+def direct_changed(winws, hosts) -> list:
+    """Поменялся набор или содержимое списков «всегда напрямую». Прокси применяет их
+    сам; winws перекладывает файлы исключений (перечитает их на ходу), hosts
+    переписывает блок — только если он уже применён: включать hosts тут не место."""
+    errors: list = []
+    apply_safely(errors, "winws", winws.refresh_direct)
+    apply_safely(errors, "hosts", lambda: hosts.state().get("applied") and hosts.resync())
+    return errors
+
+
 def lists_changed(names: Iterable[str], winws, proxy, hosts) -> list:
     """Применяет изменившееся содержимое списков к тем, кто их использует; каждый модуль
     обновляется один раз, сколько бы списков ни изменилось. Возвращает ошибки применения."""
+    names = list(names)
     errors: list = []
     use_winws, use_proxy, use_hosts = _uses(names, winws, proxy, hosts)
+    direct = any(_has(proxy.config.get("direct_lists"), n) for n in names)
     if use_winws:
         apply_safely(errors, "winws", winws.refresh_user_lists)
     if use_proxy:
         apply_safely(errors, "proxy", proxy.reload_lists)
-    if use_hosts:
+    if direct:
+        errors += direct_changed(winws, hosts)
+    elif use_hosts:
         apply_safely(errors, "hosts", hosts.resync)
     return errors
 

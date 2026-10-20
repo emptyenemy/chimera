@@ -120,10 +120,13 @@ class Api:
         self.push = push or (lambda fn, payload: None)
         self.hosts = HostsManager()
         self.hosts.background.mutation_lock = self._mutation_lock
+        # «всегда напрямую» выбирают у прокси, а уважают все модули
+        self.hosts.direct = lambda: domains.split_lists(self.proxy.config.get("direct_lists") or [])[0]
         self._smoke = os.environ.get("CHIMERA_SMOKE") == "1"
         self.dns = DnsJumper()
         self.tg = TgProxy()
         self.winws = WinwsManager()
+        self.winws.direct = lambda: domains.split_lists(self.proxy.config.get("direct_lists") or [])
         self.proxy = ProxyManager()
         self._trial = trials.TrialManager(TrialOps(self), paths.data_path("trial.json"), self._mutation_lock,
                                           changed=self._trial_changed, load_pending=service_owned or not service.is_running())
@@ -1889,8 +1892,11 @@ class Api:
 
     @_auto_snapshot(('proxy',))
     def proxy_set_direct_lists(self, names):
+        """Списки «всегда напрямую» — общий слой: их уважают прокси, winws и hosts."""
         try:
-            return _ok(self.proxy.set_direct_lists(names))
+            result = self.proxy.set_direct_lists(names)
+            errors = liveapply.direct_changed(self.winws, self.hosts)
+            return _ok({**result, "apply_errors": errors} if errors else result)
         except Exception as e:
             return _err(e)
 
