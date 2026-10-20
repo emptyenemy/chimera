@@ -28,7 +28,23 @@ _SECRET_RE = re.compile(r"(secret=)[0-9a-zA-Z]+", re.I)
 
 # id проверок; у каждой в каталоге есть `doctor.<id>.title`
 CHECK_IDS = ("admin", "zapret_bundle", "windivert", "foreign_winws", "foreign_singbox", "port_proxy",
-             "port_tg", "singbox_core", "versions", "system_proxy", "service", "app")
+             "port_tg", "singbox_core", "versions", "system_proxy", "hosts_youtube", "service", "app")
+
+# Записи для YouTube в системном hosts вне блока Chimera ломают его так же, как у
+# Flowseal (его service.bat предупреждает о том же): видео идёт на устаревший адрес.
+_YOUTUBE_HOSTS = ("youtube.com", "youtu.be", "googlevideo.com", "ytimg.com")
+
+
+def foreign_youtube_hosts(text: str) -> list[str]:
+    """Строки системного hosts вне блока Chimera с адресами YouTube."""
+    from .domains import covered_by
+    from .hosts.manager import replace_block
+    found = []
+    for line in replace_block(text, None).splitlines():
+        parts = line.split("#", 1)[0].split()
+        if len(parts) >= 2 and any(covered_by(h, _YOUTUBE_HOSTS) for h in parts[1:]):
+            found.append(" ".join(parts))
+    return found
 
 
 def mask(text) -> str:
@@ -139,6 +155,13 @@ def evaluate(data: dict) -> dict:
         else:
             add(_check("system_proxy", "ok", "doctor.system_proxy.ok"))
 
+    # чужие записи YouTube в hosts
+    yt = data.get("hosts_youtube")
+    if yt:
+        add(_check("hosts_youtube", "warn", "doctor.hosts_youtube.found", lines="; ".join(yt[:3])))
+    elif yt is not None:
+        add(_check("hosts_youtube", "ok", "doctor.hosts_youtube.ok"))
+
     # служба
     svc = data.get("service")
     if svc is not None:
@@ -227,6 +250,7 @@ def gather(api) -> dict:
         "winws": winws, "proxy": proxy, "tg": tg, "ports": ports,
         "versions": _try(upstream.versions),
         "system_proxy": _try(lambda: _read_system_proxy(api.proxy._pac_url())),
+        "hosts_youtube": _try(lambda: foreign_youtube_hosts(api.hosts._read_hosts())),
         "service": _try(service.status),
     }
 
