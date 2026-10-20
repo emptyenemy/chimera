@@ -54,10 +54,11 @@
   редактор списков прямо в терминале: E, Ctrl+S, черновики при ошибках;
 - **Пробы настроек** — стратегии, включение/выключение hosts и TUN с проверками, подтверждением и автооткатом ([подробности](docs/TRIALS.md));
 
-- **Стратегии (zapret2 / winws2)** — обход DPI через [bol-van/zapret2](https://github.com/bol-van/zapret2), стратегии портированы из [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube); свежие стратегии и списки сайтов приходят по воздуху, без новой версии программы;
+- **Стратегии (zapret2 или zapret1)** — обход DPI на выбор через [bol-van/zapret2](https://github.com/bol-van/zapret2) (winws2) или первый [bol-van/zapret](https://github.com/bol-van/zapret) (winws). Стратегии [Flowseal/zapret-discord-youtube](https://github.com/Flowseal/zapret-discord-youtube) встроены: на zapret1 они идут как есть, на zapret2 — в точном переводе. Свои стратегии — в редакторе: с нуля, копией встроенной или импортом чужого `.bat` под winws1, который на zapret2 переводится на лету, с проверкой самим движком до запуска. Свежие стратегии и списки сайтов приходят по воздуху, без новой версии программы;
 - **Прокси (sing-box)** — любой протокол ядра: VLESS, VMess, Trojan, Shadowsocks, Hysteria2, TUIC, AnyTLS, NaiveProxy, WireGuard, SSH, SOCKS, HTTP(S) и JSON outbound; формат ссылки определяется сам. Подписка провайдера — тоже: Chimera скачает её серверы и выберет самый быстрый. Сайты за Cloudflare пускаются через прокси разом, одним списком; российские банки и госуслуги, если провайдер в России, идут мимо прокси даже в полном TUN. Выборочно только для доменов из списков (режим PAC без админа или TUN);
 - **Telegram-прокси** — MTProto-прокси на базе [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy);
-- **Hosts** — подмена IP в системном hosts через «разблокирующие» DNS (xbox / comss / malw);
+- **Hosts** — подмена IP в системном hosts через «разблокирующие» DNS (xbox / comss / malw) или готовые файлы hosts по ссылке: встроенный от Flowseal и свои. Актуальность проверяется по ссылке, обновление — кнопкой или автоматически;
+- **Всегда напрямую** — российские сервисы (около 1800 доменов из [v2fly](https://github.com/v2fly/domain-list-community)) и, по желанию, все зоны .ru/.su/.рф не трогает ни прокси, ни стратегии, ни hosts;
 - **DNS** — переключение системного DNS (DNS Jumper внутри программы);
 - **Проверки** — блокировка по реестру РКН ([cheburcheck](https://github.com/LowderPlay/cheburcheck)) и локальная достижимость доменов.
 
