@@ -1,23 +1,23 @@
 """Версии внешних источников, из которых собран проект, и проверка обновлений.
 
-Сводит в одно место ВСЁ, что мы тянем со стороны, с разными схемами версий:
+Сводит в одно место то, из чего собран проект, с разными схемами версий:
   • сабмодули по тегам   — Flowseal/zapret-discord-youtube (стратегии),
-                           bol-van/zapret2 (движок winws2), Flowseal/tg-ws-proxy;
-  • git-клон по коммитам — bin/zapret-win-bundle (winws/WinDivert/blockcheck, без тегов);
-  • пиннутый бинарь      — sing-box (версия зашита в modules/proxy/manager.py);
+                           bol-van/zapret2 (документация и lua движка), Flowseal/tg-ws-proxy;
+  • пиннутые ассеты      — шрифты интерфейса;
   • онлайн-сервис        — cheburcheck.ru (живой реестр РКН, версия из /status);
   • интерпретатор        — Python (текущий рантайм vs последний стабильный с python.org).
+
+Компоненты, которые программа докачивает во время работы (winws2, sing-box, ядро
+tg-ws-proxy), здесь не числятся — у них свой модуль modules/components.py.
 
 `versions()` — локально и мгновенно (без сети). `check_updates()` — сверяет с
 GitHub (`git ls-remote`, без токена) параллельно; для сервиса дёргает /status.
 `check_one()`/`update_one()` — то же самое по одному источнику: сверка всех разом
 занимает секунды, а из UI обычно надо дёрнуть только одну строку.
 
-Обновлять умеем лишь то, что лежит в git рядом с нами (сабмодули и бандл): тег —
-`fetch` + `checkout` последнего стабильного, бандл — `reset --hard` (апстрим там
-делает force-push, `pull` ломается). Пиннутые бинари/шрифты обновлением не
-считаются: версия зашита в коде, и менять её должен человек вместе с проверкой
-совместимости (схема конфига sing-box ездит от версии к версии).
+Обновлять умеем лишь то, что лежит в git рядом с нами (сабмодули): `fetch` +
+`checkout` последнего стабильного тега. Пиннутые шрифты обновлением не считаются:
+версия зашита в коде, и менять её должен человек.
 """
 
 from modules.i18n import LazySeq, t as _tr
@@ -54,19 +54,13 @@ _PYTHON_RELEASES_API = "https://www.python.org/api/v2/downloads/release/"
 _PYTHON_EOL_API = "https://endoflife.date/api/python.json"
 _HTTP_TIMEOUT = 8
 
-try:
-    from modules.proxy.manager import SINGBOX_VERSION
-except Exception:  # pragma: no cover — на случай поломки импорта proxy
-    SINGBOX_VERSION = None
-
 # Шрифты UI зашиты в ui/web/fonts/ (woff2, скачаны с GitHub-релизов апстрима,
-# не из Google Fonts CDN) — версия пиннута тут же, как у sing-box.
+# не из Google Fonts CDN) — версия пиннута тут же.
 INTER_VERSION = "4.1"
 JETBRAINS_MONO_VERSION = "2.304"
 
-# kind: tag — сабмодуль по тегам; commit — git-клон по коммитам; pin — пиннутый
-#       бинарь/ассет (версия в коде, src["version"]); service — онлайн-сервис;
-#       python — интерпретатор (python.org).
+# kind: tag — сабмодуль по тегам; pin — пиннутый ассет (версия в коде, src["version"]);
+#       service — онлайн-сервис; python — интерпретатор (python.org).
 def _source_specs():
     return [
         {"name": "Python", "kind": "python",
@@ -77,10 +71,6 @@ def _source_specs():
          "repo": "https://github.com/bol-van/zapret2"},
         {"name": _tr('msg.modules.upstream.tg_proxy_flowseal'), "kind": "tag", "path": "upstream/tg-ws-proxy",
          "repo": "https://github.com/Flowseal/tg-ws-proxy"},
-        {"name": _tr('msg.modules.upstream.winws_bundle_bol_van'), "kind": "commit", "path": "bin/zapret-win-bundle",
-         "repo": "https://github.com/bol-van/zapret-win-bundle"},
-        {"name": _tr('msg.modules.upstream.proxy_core_sing_box'), "kind": "pin", "version": SINGBOX_VERSION,
-         "repo": "https://github.com/SagerNet/sing-box"},
         {"name": _tr('msg.modules.upstream.inter_font'), "kind": "pin", "version": INTER_VERSION,
          "repo": "https://github.com/rsms/inter"},
         {"name": _tr('msg.modules.upstream.jetbrains_mono_font'), "kind": "pin", "version": JETBRAINS_MONO_VERSION,
@@ -112,18 +102,6 @@ def _git_tag(path: Path) -> str:
     return (r.stdout.strip() or "—") if (r and r.returncode == 0) else "—"
 
 
-def _git_commit(path: Path) -> str:
-    if not path.exists():
-        return "—"
-    r = _git(["rev-parse", "--short", "HEAD"], cwd=path, timeout=5)
-    return (r.stdout.strip() or "—") if (r and r.returncode == 0) else "—"
-
-
-def _local_head(path: Path) -> str | None:
-    r = _git(["rev-parse", "HEAD"], cwd=path, timeout=5)
-    return r.stdout.strip() if (r and r.returncode == 0) else None
-
-
 def _key(tag: str) -> list:
     """Натуральный ключ сравнения версий: '1.9.9c' > '1.9.9b' > '1.9.9'.
 
@@ -143,13 +121,6 @@ def _latest_tag(repo: str) -> str | None:
             for ln in r.stdout.splitlines() if "refs/tags/" in ln]
     tags = [t for t in tags if "-" not in t]  # отсекаем пре-релизы (важно для sing-box)
     return max(tags, key=_key) if tags else None
-
-
-def _remote_head(repo: str) -> str | None:
-    r = _git(["ls-remote", repo, "HEAD"])
-    if not r or r.returncode != 0 or not r.stdout.strip():
-        return None
-    return r.stdout.split()[0].strip()
 
 
 def _fetch_json(url: str, timeout: int = _HTTP_TIMEOUT):
@@ -204,7 +175,7 @@ def _built_versions() -> dict:
 
 def _current(src: dict) -> str:
     kind = src["kind"]
-    if kind in ("tag", "commit") and paths.IS_FROZEN:
+    if kind == "tag" and paths.IS_FROZEN:
         stored = _built_versions()
         value = stored.get(src["path"]) or stored.get(src["name"])
         if value:
@@ -218,8 +189,6 @@ def _current(src: dict) -> str:
         return "—"
     if kind == "tag":
         return _git_tag(ROOT / src["path"])
-    if kind == "commit":
-        return _git_commit(ROOT / src["path"])
     if kind == "pin":
         v = src.get("version")
         return f"v{v}" if v else "—"
@@ -233,10 +202,10 @@ def _current(src: dict) -> str:
 def _updatable(src: dict) -> bool:
     """Можно ли обновить источник прямо из программы.
 
-    Только git-источники и только когда их рабочая копия реально лежит рядом:
+    Только сабмодули и только когда их рабочая копия реально лежит рядом:
     в собранном exe сабмодулей нет, а пины/Python/сервис обновляются не нами.
     """
-    if src["kind"] not in ("tag", "commit"):
+    if src["kind"] != "tag":
         return False
     return (ROOT / src["path"] / ".git").exists()
 
@@ -270,16 +239,6 @@ def _check_one(src: dict) -> dict:
                     "error": _tr('msg.modules.upstream.could_not_check_no_network')}
         return {**base, "current": cur, "latest": latest,
                 "update": _key(cur) < _key(latest), "error": None}
-
-    if kind == "commit":
-        path = ROOT / src["path"]
-        cur = _git_commit(path)
-        loc, rem = _local_head(path), _remote_head(repo)
-        if rem is None or loc is None:
-            return {**base, "current": cur, "latest": None, "update": False,
-                    "error": _tr('msg.modules.upstream.could_not_check_no_network')}
-        return {**base, "current": cur, "latest": rem[:7], "update": loc != rem,
-                "error": None}
 
     if kind == "service":
         try:
@@ -351,14 +310,6 @@ def _regen_strategies() -> str:
     return _tr('msg.modules.upstream.strategies_regenerated') + (_tr('msg.modules.upstream.resources_updated', p0=f'{len(changed)}') if changed else "")
 
 
-def _winws_running() -> bool:
-    try:
-        from modules.winws.manager import _system_pids
-        return bool(_system_pids())
-    except Exception:
-        return False
-
-
 def _fail(r, what: str) -> None:
     if r is None:
         raise ChimeraRuntimeError('err.upstream.could_not_run_git', p0=what)
@@ -370,10 +321,9 @@ def _fail(r, what: str) -> None:
 def update_one(name: str) -> dict:
     """Обновляет один источник до свежей версии апстрима.
 
-    Тег: fetch + checkout последнего стабильного (сабмодуль остаётся в detached
-    HEAD — как его и держит git submodule). Коммит: reset --hard на ветку origin,
-    потому что bin/zapret-win-bundle регулярно переписывает историю force-push'ем.
-    Указатель сабмодуля в основном репозитории не коммитим — это дело человека.
+    fetch + checkout последнего стабильного тега (сабмодуль остаётся в detached
+    HEAD — как его и держит git submodule). Указатель сабмодуля в основном
+    репозитории не коммитим — это дело человека.
     """
     src = _source(name)
     if not _updatable(src):
@@ -381,24 +331,14 @@ def update_one(name: str) -> dict:
     path = ROOT / src["path"]
     before = _current(src)
 
-    if src["kind"] == "tag":
-        _fail(_git(["fetch", "--tags", "--force", "--prune", "origin"], cwd=path, timeout=300),
-              "fetch")
-        latest = _latest_tag(src["repo"])
-        if latest is None:
-            raise ChimeraRuntimeError('err.upstream.could_not_fetch_tags_no_network')
-        if _key(before) >= _key(latest) and before != "—":
-            return {**_check_one(src), "changed": False, "note": _tr('msg.modules.upstream.already_up_to_date')}
-        _fail(_git(["checkout", "--force", latest], cwd=path, timeout=120), "checkout")
-    else:  # commit
-        # бандл — это живые winws2.exe и WinDivert: пока стратегия работает, файлы
-        # заняты, и reset свалится на середине, оставив половину бандла старой
-        if src["path"].endswith("zapret-win-bundle") and _winws_running():
-            raise ChimeraRuntimeError('err.upstream.stop_the_strategy_first_winws2_is_holding_the_bu')
-        _fail(_git(["fetch", "--force", "origin"], cwd=path, timeout=600), "fetch")
-        r = _git(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], cwd=path, timeout=15)
-        branch = (r.stdout.strip() if r and r.returncode == 0 else "") or "origin/master"
-        _fail(_git(["reset", "--hard", branch], cwd=path, timeout=120), "reset")
+    _fail(_git(["fetch", "--tags", "--force", "--prune", "origin"], cwd=path, timeout=300),
+          "fetch")
+    latest = _latest_tag(src["repo"])
+    if latest is None:
+        raise ChimeraRuntimeError('err.upstream.could_not_fetch_tags_no_network')
+    if _key(before) >= _key(latest) and before != "—":
+        return {**_check_one(src), "changed": False, "note": _tr('msg.modules.upstream.already_up_to_date')}
+    _fail(_git(["checkout", "--force", latest], cwd=path, timeout=120), "checkout")
 
     res = _check_one(src)
     after = res.get("current") or _current(src)

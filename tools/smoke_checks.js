@@ -73,12 +73,24 @@
   });
   await step("лог winws", async () => { await api("winws_log", 0); });
 
+  // Компоненты в сборку не входят — программа докачивает их сама. Здесь ловится, что
+  // загрузка, сверка хешей и проверка импортов ядра tg-ws-proxy работают внутри exe.
+  const comp = name => api("components_state").then(c => c.items.find(i => i.name === name));
+  for (const name of ["singbox", "tgproxy"]) {
+    await step(`компонент ${name}`, async () => {
+      if (!(await comp(name)).present) await api("components_install", name, "pinned");
+      const item = await comp(name);
+      need(item.present, "не скачался");
+      return item.version || "версия неизвестна";
+    }, { network: true });
+  }
+
   // прокси: ядро sing-box, разбор ссылки, режимы, выбор приложений
   await step("ядро sing-box", async () => {
     const p = await api("proxy_state");
-    need(p.core?.present, "sing-box.exe нет в сборке");
+    need(p.core?.present, "sing-box.exe нет");
     return p.core.version;
-  });
+  }, { network: true });
   await step("ссылка прокси", async () => {
     if (proxyBusy) return skip("sing-box уже работает в системе");
     const r = await api("proxy_set_link", "vless://00000000-0000-0000-0000-000000000000@127.0.0.1:1?type=tcp&security=none#smoke");
@@ -104,7 +116,7 @@
     need((await api("tg_state")).link?.startsWith("tg://"), "нет ссылки подключения");
   });
 
-  // hosts: провайдеры, встроенный список Flowseal (файл hosts из upstream/)
+  // hosts: провайдеры, встроенный список Flowseal (strategies/hosts/flowseal.txt)
   await step("hosts: провайдеры", async () => {
     const o = await api("hosts_overview");
     const flowseal = (o.providers || []).find(p => p.type === "static");

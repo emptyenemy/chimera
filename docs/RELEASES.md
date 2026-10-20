@@ -48,7 +48,8 @@ gh release edit v<версия> --draft=false --latest
 |-----|-----|
 | версия программы | `modules/version.py` (`VERSION`, `parse`, `is_newer`, `file_version`) |
 | подстановка версии из тега | `tools/set_version.py` |
-| бинарники и `versions.json` для сборки | `tools/fetch_bins.py` |
+| компоненты для разработки, `versions.json`, `manifest.txt` | `tools/fetch_bins.py` |
+| внешние компоненты (winws2, sing-box, ядро tg-ws-proxy) | `modules/components.py` |
 | сборка | `build.bat` |
 | CI | `.github/workflows/release.yml`, `.github/workflows/ci.yml` |
 | проверка, скачивание, `apply.cmd` | `modules/selfupdate.py` |
@@ -89,7 +90,7 @@ python tools/fetch_bins.py
 .\build.bat qt
 ```
 
-Отсутствие обязательных бинарников останавливает упаковку до замены прежней
+Отсутствие обязательных файлов останавливает упаковку до замены прежней
 папки сборки. `versions.json` использует постоянные пути источников вместо
 переведённых названий; версия компонента сохраняется при переключении RU/EN.
 Программа читает также старые файлы с английскими и русскими названиями.
@@ -97,11 +98,9 @@ python tools/fetch_bins.py
 - `Chimera.exe` — это и окно, и команда `chimera` (`modules/cli`): сборка `--windows-console-mode=attach` (вывод в консоль терминала, своего окна консоли нет) и без манифеста администратора: команды не спрашивают права на каждый вызов, а окно повышается само при старте (`main.py`, `auto_elevate`). Без аргументов в терминале exe печатает справку, двойной клик открывает окно; автозапуск и запуск после обновления зовут `--window` явно.
 - Рядом с exe кладутся `skills/` и `AGENTS.md` (до `manifest.txt`, так что обновление их доставляет).
 - Nuitka standalone → `build\Chimera`, `build\Chimera-webview` или `build\Chimera-lite`, иконка — `assets/logo/chimera.ico`.
-- Бинарники заранее кладёт `python tools/fetch_bins.py` (и в CI, и локально; уже скачанное не трогает без `--force`):
-  - sing-box — пиннутая версия из `modules/proxy/manager.py`, со сверкой SHA256;
-  - zapret-win-bundle — на пиннутом коммите `BUNDLE_COMMIT`, в сборку идёт только `zapret-winws/` (4 МБ из 62: остальное — cygwin/blockcheck, программа их не использует).
-- В сборку копируются только `bin\sing-box\` (`sing-box.exe` и `libcronet.dll` — без неё не работает NaiveProxy) и `bin\zapret-win-bundle\zapret-winws\`, а не весь `bin\`.
-- Рядом с exe пишется `versions.json` — версии сабмодулей и бандла. В собранной программе git нет, и «Источники и обновления» берут версии оттуда, а не показывают «—».
+- winws2, sing-box и ядро tg-ws-proxy в сборку не входят: программа докачивает их сама (`modules/components.py`), сабмодули `upstream/` в exe тоже не попадают. Закреплённые версии и SHA256 — в `PINS` того же модуля; при обновлении апстрима меняются там (для tg-ws-proxy — ещё и указатель сабмодуля: по нему `tests/test_build_bat.py` проверяет, что все импорты ядра есть в `build.bat`).
+- Самообновление не удаляет файлы из папок компонентов, даже если старая сборка вписала их в `manifest.txt` (так 1.0.x возили sing-box) — иначе их пришлось бы качать заново.
+- Рядом с exe пишется `versions.json` — версии сабмодулей. В собранной программе git нет, и `chimera sources versions` берёт версии оттуда, а не показывает «—».
 - Последним шагом пишется `manifest.txt` — список всех файлов сборки. Самообновление считает своими только эти файлы: всё прочее в папке программы не трогает.
 - `build.bat [qt|webview|lite] --post-only` — только шаги после Nuitka (перенести `build\<вариант>\main.dist` в итоговую папку, скопировать бинарники, записать `versions.json` и `manifest.txt`) — чтобы проверить их без 20-минутной компиляции.
 - `.bat` и `.cmd` хранятся с CRLF (`.gitattributes`): `cmd.exe` промахивается по `goto` в файлах с LF.

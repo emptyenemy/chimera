@@ -33,22 +33,18 @@ def finish(flavor: str):
         raise ValueError("Build paths must stay inside build/")
     if not (source / "Chimera.exe").is_file():
         raise FileNotFoundError(source / "Chimera.exe")
-    required = ("bin/sing-box/sing-box.exe", "bin/sing-box/libcronet.dll", "bin/zapret-win-bundle/zapret-winws/winws2.exe",
-                "bin/zapret-win-bundle/zapret-winws/WinDivert.dll", "bin/zapret-win-bundle/zapret-winws/WinDivert64.sys",
-                "AGENTS.md", "skills/chimera/SKILL.md")
+    # winws2, sing-box и ядро tg-ws-proxy в сборку не входят: программа докачивает их сама
+    required = ("AGENTS.md", "skills/chimera/SKILL.md")
     missing = [relative for relative in required if not (ROOT / relative).is_file()]
     if missing:
-        raise FileNotFoundError(f"Missing build inputs: {missing}. Run python tools/fetch_bins.py first.")
+        raise FileNotFoundError(f"Missing build inputs: {missing}")
     if flavor != "qt":
         from tools.fetch_webview import validate
         validate(ROOT / "bin/webview2")
     if output.exists():
         shutil.rmtree(output)
     shutil.move(str(source), str(output))
-    for relative in ("bin/sing-box", "bin/zapret-win-bundle/zapret-winws", "skills"):
-        src = ROOT / relative
-        if src.is_dir():
-            shutil.copytree(src, output / relative)
+    shutil.copytree(ROOT / "skills", output / "skills")
     shutil.copy2(ROOT / "AGENTS.md", output / "AGENTS.md")
     (output / "flavor.json").write_text(json.dumps({"flavor": flavor}), encoding="utf-8")
     fetch_bins.write_versions(output / "versions.json")

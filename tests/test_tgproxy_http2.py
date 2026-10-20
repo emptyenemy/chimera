@@ -37,7 +37,7 @@ def test_http2_setting_roundtrips_and_updates_core(tg):
         assert pc.cfproxy_h2_media is enabled
         assert pc.h2_enabled is enabled
         assert pc.pool_size > 0 and pc.dc_redirects == {2: "149.154.167.220", 4: "149.154.167.220"}
-    assert core.__version__ == "1.11.0"
+    assert core.__version__ == "1.11.2"
 
 
 @pytest.mark.parametrize("option", ["fallback_cfproxy", "disable_secure", "force_test_dc"])

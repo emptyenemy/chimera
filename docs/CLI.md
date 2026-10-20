@@ -57,6 +57,10 @@
 | Настройки → Запускать вместе с Windows | `chimera autostart state` | read |
 | Настройки → Запускать вместе с Windows | `chimera autostart set <on|off>` | system |
 | Настройки → Очистить кэш Discord | `chimera discord clear-cache` | app |
+| Настройки → Обновление → Компоненты | `chimera components state` | read |
+| Настройки → Обновление → Компоненты → «Проверить» | `chimera components check [winws|winws1|singbox|tgproxy]` | read |
+| Настройки → Обновление → Компоненты → «Скачать» / «Переустановить» | `chimera components install <winws|winws1|singbox|tgproxy|all> [--version <version>]` | app |
+| Настройки → Обновление → Компоненты → «Обновить» | `chimera components update [winws|winws1|singbox|tgproxy|all]` | app |
 | Настройки → Источники и обновления | `chimera sources versions` | read |
 | Настройки → Источники и обновления → «Проверить» | `chimera sources check [имя]` | read |
 | Настройки → Источники и обновления → «Обновить» | `chimera sources update <имя>` | system |
@@ -114,7 +118,6 @@
 | Telegram → настройки | `chimera tg config [--host <host>] [--port <port>] [--secret <secret>] [--autostart <autostart>]` | app |
 | Telegram → «Новый секрет» | `chimera tg regen-secret` | app |
 | Telegram → продвинутые | `chimera tg advanced <настройки…>` | app |
-| Telegram → «Проверить обновление» | `chimera tg check-update` | read |
 | Hosts: шапка, Обзор | `chimera hosts state` | read |
 | Hosts: вся вкладка | `chimera hosts overview` | read |
 | Hosts / Обзор → включатель | `chimera hosts on` | system |
@@ -332,6 +335,53 @@ chimera autostart set on
 
 ```
 chimera discord clear-cache
+```
+
+### components
+
+Внешние компоненты: winws2, sing-box, ядро tg-ws-proxy — версии, проверка и загрузка.
+
+#### `chimera components state`
+
+Какие компоненты установлены, их версии, закреплённая версия и найденная свежая (без сети). Уровень: чтение. Работает и без запущенной Chimera.
+
+```
+chimera components state
+```
+
+#### `chimera components check [winws|winws1|singbox|tgproxy]`
+
+Сверить компоненты со свежими релизами на GitHub (все или один). Ничего не ставит. Уровень: чтение. Работает и без запущенной Chimera.
+
+- `имя` — компонент; без имени — все
+
+```
+chimera components check
+chimera components check winws
+```
+
+#### `chimera components install <winws|winws1|singbox|tgproxy|all> [--version <version>]`
+
+Скачать и поставить компонент со сверкой хеша. По умолчанию — версия, проверенная с этой Chimera; --version latest — свежий релиз апстрима, либо тег. Запущенный модуль перезапускается на новой версии. Работает и без запущенной Chimera. Уровень: изменение приложения. Работает и без запущенной Chimera.
+
+- `имя` — компонент или all
+- `--version` — pinned (по умолчанию), latest или тег релиза
+
+```
+chimera components install winws
+chimera components install all
+chimera components install singbox --version latest
+```
+
+#### `chimera components update [winws|winws1|singbox|tgproxy|all]`
+
+Поставить свежий релиз апстрима: одному компоненту или всем, для которых он новее установленного. Уровень: изменение приложения. Работает и без запущенной Chimera.
+
+- `имя` — компонент; без имени — все, где есть обновление
+
+```
+chimera components check && chimera components update
+chimera components update tgproxy
 ```
 
 ### sources
@@ -894,14 +944,6 @@ chimera tg regen-secret
 chimera tg advanced fake_tls_domain=example.com
 chimera tg advanced fallback_cfproxy=false
 chimera tg advanced cfproxy_h2_media=false
-```
-
-#### `chimera tg check-update`
-
-Проверить обновление ядра Telegram-прокси. Уровень: чтение.
-
-```
-chimera tg check-update
 ```
 
 ### hosts

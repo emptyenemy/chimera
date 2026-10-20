@@ -39,6 +39,7 @@ def runtime_write(request, tmp_path, monkeypatch):
         executable.write_bytes(b"not executable")
         monkeypatch.setattr(proxy, "CONFIG_PATH", target)
         monkeypatch.setattr(proxy, "SINGBOX_EXE", executable)
+        monkeypatch.setattr(proxy.components, "ensure", lambda name: False)  # без загрузки ядра
         monkeypatch.setattr(proxy.ProxyManager, "running", property(lambda self: False))
         instance = proxy.ProxyManager.__new__(proxy.ProxyManager)
         instance._lock = threading.RLock()

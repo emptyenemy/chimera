@@ -109,12 +109,23 @@ Chimera.exe path add
 
 See the [English CLI reference](docs/en/CLI.md) for commands, access levels, exit codes and JSON output. `chimera docs` reports documentation matching the installed version. [AGENTS.md](AGENTS.md) points to [skills/chimera](skills/chimera/SKILL.md), also included alongside the executable.
 
-## Binary dependencies
+## External components
 
-`python tools/fetch_bins.py` installs pinned dependencies. sing-box archives are checked against SHA256:
+The bypass engines are not part of the program archive. Chimera downloads them when
+they are needed: on the first start of a strategy, the proxy or the Telegram proxy,
+and at program start for whatever is already in use (a manually deleted folder comes
+back). If you only use DNS, nothing extra is downloaded. Code: `modules/components.py`.
 
-- `bin/zapret-win-bundle/zapret-winws/`: winws2, Lua and WinDivert from [bol-van/zapret-win-bundle](https://github.com/bol-van/zapret-win-bundle). The pinned bundle commit must stay compatible with `upstream/zapret2`.
-- `bin/sing-box/sing-box.exe`: also downloadable from the Proxy page; the version is pinned in `modules/proxy/manager.py`.
+- `bin/zapret2/`: `winws2.exe`, Lua and WinDivert from a [bol-van/zapret2](https://github.com/bol-van/zapret2) release;
+- `bin/sing-box/`: `sing-box.exe` and `libcronet.dll` from a [SagerNet/sing-box](https://github.com/SagerNet/sing-box) release;
+- `bin/tg-ws-proxy/`: the [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) core (the submodule is used when running from source).
+
+Each one has a version tested with this Chimera (pinned in `modules/components.py`
+with SHA256), installed by default. **Settings → Updates → Components** and
+`chimera components check|install|update` compare components with the latest upstream
+releases and install them; release zips are verified against the GitHub SHA256, the
+tg-ws-proxy core files against the commit's git hashes. When running from source,
+`python tools/fetch_bins.py` installs the components needed for running and tests.
 
 External projects are used as submodules. They are not modified by Chimera.
 

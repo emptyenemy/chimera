@@ -48,14 +48,19 @@ def test_every_runtime_file_nuitka_skips_has_explicit_rule():
 
 def test_runtime_data_is_in_build():
     # то, что код читает из дерева программы во время работы (не из data/):
-    # списки сайтов (modules/domains.py) и hosts Flowseal (modules/hosts/static_providers.py)
+    # списки сайтов (modules/domains.py) и стратегии с hosts Flowseal (strategies/hosts)
     dirs = dict(re.findall(r"--include-data-dir=([^=\s]+)=([^\s^]+)", BUILD_BAT))
-    files = dict(re.findall(r"--include-data-files=([^=\s]+)=([^\s^]+)", BUILD_BAT))
+    dict(re.findall(r"--include-data-files=([^=\s]+)=([^\s^]+)", BUILD_BAT))
     assert dirs.get("lists") == "lists"
+    assert dirs.get("strategies") == "strategies"
     # каталоги текстов (modules/i18n.py) читаются из modules/locales рядом с программой
     assert dirs.get("modules/locales") == "modules/locales"
-    hosts = "upstream/zapret-discord-youtube/.service/hosts"
-    assert files.get(hosts) == hosts
+
+
+def test_upstreams_are_not_shipped():
+    # сабмодули в сборку не входят: ядро tg-ws-proxy, winws2 и sing-box программа
+    # докачивает сама (modules/components.py), hosts Flowseal едет в strategies/
+    assert "upstream/" not in BUILD_BAT
 
 
 def test_new_frontend_is_built_before_nuitka_and_only_the_build_ships():

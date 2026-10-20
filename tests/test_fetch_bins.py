@@ -1,11 +1,9 @@
 """Подготовка бинарников для сборки (tools/fetch_bins.py) — без сети."""
 
-import hashlib
 import importlib.util
 import json
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 _spec = importlib.util.spec_from_file_location("fetch_bins", ROOT / "tools" / "fetch_bins.py")
@@ -13,45 +11,17 @@ fetch_bins = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fetch_bins)
 
 
-def test_copy_winws_takes_only_winws_folder(tmp_path):
-    src = tmp_path / "bundle"
-    (src / "zapret-winws" / "lua").mkdir(parents=True)
-    (src / "zapret-winws" / "winws2.exe").write_bytes(b"exe")
-    (src / "zapret-winws" / "lua" / "a.lua").write_text("x")
-    (src / "cygwin").mkdir()
-    (src / "cygwin" / "big.dll").write_bytes(b"0" * 10)
-    dest = tmp_path / "out" / "zapret-win-bundle"
-
-    fetch_bins.copy_winws(src, dest)
-
-    assert (dest / "zapret-winws" / "winws2.exe").read_bytes() == b"exe"
-    assert (dest / "zapret-winws" / "lua" / "a.lua").exists()
-    assert not (dest / "cygwin").exists()
-
-
-def test_copy_winws_replaces_previous_copy(tmp_path):
-    src = tmp_path / "bundle"
-    (src / "zapret-winws").mkdir(parents=True)
-    (src / "zapret-winws" / "new.txt").write_text("new")
-    dest = tmp_path / "zapret-win-bundle"
-    (dest / "zapret-winws").mkdir(parents=True)
-    (dest / "zapret-winws" / "stale.txt").write_text("old")
-
-    fetch_bins.copy_winws(src, dest)
-
-    assert (dest / "zapret-winws" / "new.txt").exists()
-    assert not (dest / "zapret-winws" / "stale.txt").exists()
-
-
-def test_check_sha():
-    blob = b"sing-box"
-    fetch_bins.check_sha(blob, hashlib.sha256(blob).hexdigest())
-    with pytest.raises(RuntimeError, match="SHA256"):
-        fetch_bins.check_sha(blob, "0" * 64)
-
-
-def test_bundle_commit_is_full_hash():
-    assert len(fetch_bins.BUNDLE_COMMIT) == 40
+def test_fetch_installs_missing_dev_components(monkeypatch):
+    # из исходников нужны winws2 и sing-box; ядро tg-ws-proxy берётся из сабмодуля
+    installed = {"winws": {"version": "v1"}, "singbox": None}
+    calls = []
+    monkeypatch.setattr(fetch_bins.components, "installed", lambda name: installed.get(name))
+    monkeypatch.setattr(fetch_bins.components, "install",
+                        lambda name, version: calls.append((name, version)) or {"version": "v2"})
+    fetch_bins.fetch_components()
+    assert calls == [("singbox", "pinned")]
+    fetch_bins.fetch_components(force=True)
+    assert calls[1:] == [("winws", "pinned"), ("singbox", "pinned")]
 
 
 def test_manifest_flag_lists_build_files(tmp_path):
@@ -80,13 +50,11 @@ def test_qt_runtime_replaces_old_msvcp_in_build(tmp_path):
     assert not (build / "Qt6Core.dll").exists()
 
 
-def test_write_versions_pins_bundle_commit(tmp_path, monkeypatch):
-    # версии тегов берутся из рабочей копии; бандл — пиннутый коммит, а не то, что лежит в bin/
+def test_write_versions_records_submodule_tags(tmp_path, monkeypatch):
     monkeypatch.setattr(fetch_bins.upstream, "_current", lambda src: f"cur-{src['kind']}")
     out = tmp_path / "versions.json"
     fetch_bins.write_versions(out)
     data = json.loads(out.read_text(encoding="utf-8"))
-    assert data["bin/zapret-win-bundle"] == fetch_bins.BUNDLE_COMMIT[:7]
     assert data["upstream/zapret2"] == "cur-tag"
     assert "Python" not in data  # не git-источники в файл не пишутся
 
@@ -100,4 +68,4 @@ def test_build_metadata_does_not_depend_on_ui_language(tmp_path, monkeypatch):
     with i18n.request_language("en"):
         english = fetch_bins.write_versions(tmp_path / "en.json")
     assert russian == english
-    assert russian["bin/zapret-win-bundle"] == fetch_bins.BUNDLE_COMMIT[:7]
+    assert russian["upstream/tg-ws-proxy"] == "v1.2.3"

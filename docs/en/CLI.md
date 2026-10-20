@@ -57,6 +57,10 @@ Levels exist so that remote channels can be restricted. The proxy link is hidden
 | Settings → Start with Windows | `chimera autostart state` | read |
 | Settings → Start with Windows | `chimera autostart set <on|off>` | system |
 | Settings → Clear Discord cache | `chimera discord clear-cache` | app |
+| Settings → Updates → Components | `chimera components state` | read |
+| Settings → Updates → Components → “Check” | `chimera components check [winws|winws1|singbox|tgproxy]` | read |
+| Settings → Updates → Components → “Download” / “Reinstall” | `chimera components install <winws|winws1|singbox|tgproxy|all> [--version <version>]` | app |
+| Settings → Updates → Components → “Update” | `chimera components update [winws|winws1|singbox|tgproxy|all]` | app |
 | Settings → Sources and updates | `chimera sources versions` | read |
 | Settings → Sources and updates → “Check” | `chimera sources check [name]` | read |
 | Settings → Sources and updates → “Update” | `chimera sources update <name>` | system |
@@ -114,7 +118,6 @@ Levels exist so that remote channels can be restricted. The proxy link is hidden
 | Telegram → settings | `chimera tg config [--host <host>] [--port <port>] [--secret <secret>] [--autostart <autostart>]` | app |
 | Telegram → “New secret” | `chimera tg regen-secret` | app |
 | Telegram → advanced | `chimera tg advanced <settings…>` | app |
-| Telegram → “Check for update” | `chimera tg check-update` | read |
 | Hosts: header, Overview | `chimera hosts state` | read |
 | Hosts: the whole tab | `chimera hosts overview` | read |
 | Hosts / Overview → toggle | `chimera hosts on` | system |
@@ -332,6 +335,53 @@ Clear the Discord cache (Discord must be closed). Level: changes the app.
 
 ```
 chimera discord clear-cache
+```
+
+### components
+
+External components: winws2, sing-box, the tg-ws-proxy core: versions, checks and downloads.
+
+#### `chimera components state`
+
+Which components are installed, their versions, the pinned version and the latest one found (no network). Level: read-only. Works without a running Chimera.
+
+```
+chimera components state
+```
+
+#### `chimera components check [winws|winws1|singbox|tgproxy]`
+
+Compare components with the latest GitHub releases (all of them or one). Installs nothing. Level: read-only. Works without a running Chimera.
+
+- `name` — component; without a name, all of them
+
+```
+chimera components check
+chimera components check winws
+```
+
+#### `chimera components install <winws|winws1|singbox|tgproxy|all> [--version <version>]`
+
+Download and install a component with hash verification. By default, the version tested with this Chimera; --version latest takes the newest upstream release, or pass a tag. A running module restarts on the new version. Works without a running Chimera too. Level: changes the app. Works without a running Chimera.
+
+- `name` — component or all
+- `--version` — pinned (default), latest or a release tag
+
+```
+chimera components install winws
+chimera components install all
+chimera components install singbox --version latest
+```
+
+#### `chimera components update [winws|winws1|singbox|tgproxy|all]`
+
+Install the newest upstream release: for one component, or for every component where it is newer than the installed one. Level: changes the app. Works without a running Chimera.
+
+- `name` — component; without a name, every one with an update
+
+```
+chimera components check && chimera components update
+chimera components update tgproxy
 ```
 
 ### sources
@@ -894,14 +944,6 @@ Advanced core settings: key=value (JSON or a string). cfproxy_h2_media=true/fals
 chimera tg advanced fake_tls_domain=example.com
 chimera tg advanced fallback_cfproxy=false
 chimera tg advanced cfproxy_h2_media=false
-```
-
-#### `chimera tg check-update`
-
-Check for an update of the Telegram proxy core. Level: read-only.
-
-```
-chimera tg check-update
 ```
 
 ### hosts

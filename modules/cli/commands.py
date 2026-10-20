@@ -253,6 +253,46 @@ def h_restart(ctx, act, ns):
     return Result({"running": True, "restarted": True}, [t("cli.msg.restarted")])
 
 
+# --- внешние компоненты (modules/components.py) ----------------------------------------------
+# Работают и без запущенной Chimera: агент ставит компоненты до первого запуска. Когда Chimera
+# запущена, идём через неё — она перезапустит модуль, который работает на обновлённом компоненте.
+
+def _components(ctx, method, *args):
+    if ctx.running():
+        return ctx.call(method, *args)
+    from modules import components
+    if method == "components_state":
+        return components.status()
+    if method == "components_check":
+        return components.check([args[0]] if args and args[0] else None)
+    name, version = args
+    if name == "all":
+        return [components.install(n, version) for n in components.NAMES]
+    return components.install(name, version)
+
+
+def h_components_state(ctx, act, ns):
+    return Result(_components(ctx, "components_state"))
+
+
+def h_components_check(ctx, act, ns):
+    return Result(_components(ctx, "components_check", ns.get("a0")))
+
+
+def h_components_install(ctx, act, ns):
+    return Result(_components(ctx, "components_install", ns["a0"], ns.get("a1") or "pinned"))
+
+
+def h_components_update(ctx, act, ns):
+    """Свежий релиз апстрима для одного компонента или для всех, где он новее."""
+    name = ns.get("a0") or "all"
+    if name != "all":
+        return Result(_components(ctx, "components_install", name, "latest"))
+    state = _components(ctx, "components_check", None)
+    names = [item["name"] for item in state["items"] if item.get("update") or not item.get("present")]
+    return Result([_components(ctx, "components_install", n, "latest") for n in names])
+
+
 def h_sources_check(ctx, act, ns):
     name = ns.get("a0")
     return Result(ctx.call("upstream_check_one", name) if name else ctx.call("upstream_check_updates"))
@@ -945,7 +985,9 @@ HANDLERS = {
     "fix_report": h_fix_report,
     "data_check": h_data_check, "data_update": h_data_update, "proxy_servers": h_proxy_servers,
     "status": h_status, "version": h_version, "start": h_start, "tui": h_tui, "stop": h_stop, "restart": h_restart,
-    "sources_check": h_sources_check, "config_get": h_config_get, "config_set": h_config_set,
+    "sources_check": h_sources_check, "components_update": h_components_update,
+    "components_state": h_components_state, "components_check": h_components_check,
+    "components_install": h_components_install, "config_get": h_config_get, "config_set": h_config_set,
     "lang_show": h_lang_show, "lang_set": h_lang_set, "lang_catalog": h_lang_catalog,
     "winws_strategies": h_winws_strategies, "winws_start": h_winws_start, "proxy_link": h_proxy_link, "tg_link": h_tg_link,
     "tg_config": h_tg_config, "tg_advanced": h_tg_advanced, "hosts_assign": h_hosts_assign,

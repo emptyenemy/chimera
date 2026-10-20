@@ -98,7 +98,7 @@ class Action:
 
 
 GROUPS = LazyMap((
-    "status", "start", "tui", "stop", "restart", "version", "update", "autostart", "discord", "sources", "config",
+    "status", "start", "tui", "stop", "restart", "version", "update", "autostart", "discord", "components", "sources", "config",
     "lang", "winws", "proxy", "tg", "hosts", "dns", "panic", "doctor", "lists", "check", "logs", "service",
     "path", "docs", "agent-info", "trial", "explain", "providers", "fix", "data"), "cli.group")
 
@@ -109,6 +109,7 @@ EXCLUDED = LazyMap((
     "block_check_start", "chebur_check_start", "dns_status", "lists_index"), "cli.excluded")
 
 ONOFF = Arg("значение", "bool")
+COMPONENTS = ("winws", "winws1", "singbox", "tgproxy")
 
 
 def _a(group, name, method=None, args=(), level=READ, examples=(), handler=None,
@@ -144,6 +145,19 @@ ACTIONS: tuple[Action, ...] = (
        ("chimera autostart set on",)),
     _a("discord", "clear-cache", "discord_clear_cache", level=APP,
        examples=("chimera discord clear-cache",)),
+    _a("components", "state", handler="components_state", methods=("components_state",), offline=True,
+       examples=("chimera components state",)),
+    _a("components", "check", handler="components_check", methods=("components_check",), offline=True,
+       args=(Arg("имя", "choice", optional=True, choices=COMPONENTS),),
+       examples=("chimera components check", "chimera components check winws")),
+    _a("components", "install", handler="components_install", methods=("components_install",), level=APP,
+       offline=True, args=(Arg("имя", "choice", choices=COMPONENTS + ("all",)),
+                           Arg("version", "str", optional=True, flag=True, default="pinned")),
+       examples=("chimera components install winws", "chimera components install all",
+                 "chimera components install singbox --version latest")),
+    _a("components", "update", handler="components_update", methods=("components_check", "components_install"),
+       level=APP, offline=True, args=(Arg("имя", "choice", optional=True, choices=COMPONENTS + ("all",)),),
+       examples=("chimera components check && chimera components update", "chimera components update tgproxy")),
     _a("sources", "versions", "upstream_versions", examples=("chimera sources versions",)),
     _a("sources", "check", handler="sources_check",
        methods=("upstream_check_updates", "upstream_check_one"),
@@ -281,7 +295,6 @@ ACTIONS: tuple[Action, ...] = (
        args=(Arg("настройки", "names1"),),
        examples=("chimera tg advanced fake_tls_domain=example.com", "chimera tg advanced fallback_cfproxy=false",
                  "chimera tg advanced cfproxy_h2_media=false")),
-    _a("tg", "check-update", "tg_check_update", examples=("chimera tg check-update",)),
 
     # --- hosts ------------------------------------------------------------------------
     _a("hosts", "state", "hosts_state", examples=("chimera hosts state",)),

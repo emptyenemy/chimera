@@ -12,6 +12,7 @@ import json
 
 import pytest
 
+from modules import components
 from modules.tgproxy import manager as tgproxy_manager
 from modules.tgproxy.manager import DEFAULTS, TgProxy
 
@@ -210,11 +211,11 @@ def test_apply_config_defaults_produce_upstream_default_dc_redirects(tg):
 
 # --- state(): ссылка tg:// с учётом fake_tls_domain ------------------------------
 
-# ссылку строит ядро из сабмодуля (get_link_host) — в клоне без сабмодулей state()
-# отдаёт link=None, и проверять тут нечего
+# ссылку строит ядро (get_link_host) — в клоне без сабмодулей и без скачанного ядра
+# state() отдаёт link=None, и проверять тут нечего
 _needs_core = pytest.mark.skipif(
-    not (tgproxy_manager.UPSTREAM / "proxy").is_dir(),
-    reason="нет сабмодуля upstream/tg-ws-proxy",
+    components.tg_core_dir() is None,
+    reason="нет ядра tg-ws-proxy (сабмодуль не подтянут)",
 )
 
 

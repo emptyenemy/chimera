@@ -21,6 +21,7 @@ from modules import (
     blockcheck,
     cdn,
     cheburcheck,
+    components,
     control,
     configbackups,
     dataupdate,
@@ -167,10 +168,15 @@ class Api:
             ("dns", self.dns_state, 15.0, True),
             ("dnsStatus", self.dns_status, 5.0, False),
             ("selfupdate", self.selfupdate_state, 5.0, False),
+            ("components", self.components_state, 5.0, False),
             ("trial", self.trial_state, 1.0, False),
             ("autotune", self.autotune_state, 1.0, False),
         ])
         self.hub.start()
+        components.set_on_change(lambda: self.hub.poke("components"))
+        # недостающие компоненты докачивает владелец модулей: при работающей службе — она
+        if owner and not self._smoke:
+            threading.Thread(target=self._components_background, daemon=True, name="components").start()
         # самолечение в фоне: по желанию (config.json -> autotune_watch), только у владельца модулей
         self._autotune_watch = AutotuneWatch(self._autotune, enabled=lambda: bool(appconfig.load().get("autotune_watch")),
                                              can_run=lambda: self._trial.active is None)
@@ -654,6 +660,82 @@ class Api:
         self.hub.poke(*keys)
         return _ok()
 
+    # --- внешние компоненты: winws2, sing-box, ядро tg-ws-proxy (modules/components.py) ---
+
+    def _components_background(self) -> None:
+        """Докачать недостающее при запуске, затем раз в сутки сверяться с апстримами.
+
+        Программой пользуются как угодно — хоть одним DNS, — поэтому заранее качаем
+        только то, чем уже пользуются (папку удалили руками — вернётся сама), и
+        подтягиваем до нового закрепа уже установленное. Остальное скачается при
+        первом запуске модуля."""
+        in_use = {
+            "winws": bool(self.winws.config.get("last_strategy") or self.winws.config.get("autostart")),
+            "singbox": bool(self.proxy.config.get("link") or self.proxy.config.get("autostart")),
+            "tgproxy": bool(self.tg.config.get("autostart")),
+        }
+        names = [n for n in components.NAMES if in_use[n] or components.installed(n) is not None]
+        components.ensure_all(names, log=applog.write)
+        while True:
+            if components.check_due():
+                try:
+                    components.check()
+                except Exception:
+                    pass  # нет сети — сверимся при следующем заходе
+                self.hub.poke("components")
+            if self._bg_stop.wait(3600):
+                return
+
+    def components_state(self):
+        """Установленные компоненты, закреплённые и свежие версии (без сети)."""
+        return _ok(components.status())
+
+    def components_check(self, name=None):
+        """Сверить компоненты со свежими релизами апстримов (ходит в сеть)."""
+        try:
+            result = components.check([name] if name else None)
+            hub = getattr(self, "hub", None)
+            if hub is not None:
+                hub.poke("components")  # чтение для журнала, но статус «доступно» поменялся
+            return _ok(result)
+        except Exception as e:
+            return _err(e)
+
+    def components_install(self, name, version="pinned"):
+        """Скачать и поставить компонент: pinned — проверенная с этой версией Chimera,
+        latest — свежий релиз апстрима, либо конкретный тег. Запущенный модуль
+        перезапускается, чтобы заработала новая версия."""
+        try:
+            remote = self._backup_owner("components_install", name, version)
+            if remote is not None:
+                return remote
+            names = components.NAMES if name == "all" else (name,)
+            results = []
+            for n in names:
+                result = components.install(n, version)
+                try:
+                    result["restarted"] = self._restart_component(n)
+                except ChimeraError as e:
+                    result["restart_error"] = str(e)
+                results.append(result)
+            return _ok(results if name == "all" else results[0])
+        except Exception as e:
+            return _err(e)
+
+    def _restart_component(self, name) -> bool:
+        """Перезапустить модуль, который работает на обновлённом компоненте."""
+        with self._mutation_lock:
+            if name == "winws" and self.winws.running:
+                self._restart_winws_if_running()
+                return True
+            if name == "singbox" and self.proxy.running:
+                self.proxy.restart()
+                return True
+            if name == "tgproxy" and self.tg.running:
+                self.tg.restart()
+                return True
+        return False
+
     def upstream_versions(self):
         """Локальные версии источников (быстро, без сети)."""
         try:
@@ -742,6 +824,7 @@ class Api:
         (("providers_",), ("dns", "hosts")),
         (("lists_",), ("proxy", "hosts", "winws")),  # счётчики доменов в выбранных списках
         (("selfupdate_",), ("selfupdate",)),
+        (("components_",), ("components", "winws", "proxy", "tg")),
         (("trial_",), ("trial", "winws", "proxy", "hosts")),
         (("autotune_",), ("autotune", "winws", "proxy", "hosts", "dnsStatus")),
         (("data_",), ("winws", "proxy", "hosts")),
@@ -758,7 +841,7 @@ class Api:
                               "enabled", "install", "uninstall", "apply", "reset", "panic", "restore"})
 
     # сверка с апстримом — только сеть, хотя в имени и есть «update»
-    _READ_NAMES = frozenset({"tg_check_update", "upstream_check_updates", "doctor_run", "doctor_report", "providers_list",
+    _READ_NAMES = frozenset({"components_check", "upstream_check_updates", "doctor_run", "doctor_report", "providers_list",
                              "config_export", "config_import_preview", "config_backups", "config_backup_preview", "config_backup_compare", "config_verified",
                               "appearance_preview", "route_explain", "lists_validate", "lists_index",
                               "autotune_catalog", "autotune_diagnose", "autotune_share", "autotune_methods", "data_check",
@@ -1621,12 +1704,6 @@ class Api:
     def tg_stats(self):
         try:
             return _ok(self.tg.live_stats())
-        except Exception as e:
-            return _err(e)
-
-    def tg_check_update(self):
-        try:
-            return _ok(self.tg.check_update())
         except Exception as e:
             return _err(e)
 

@@ -77,6 +77,14 @@ USER_DIRS = ("lists",)
 def _in_user_dir(rel: str) -> bool:
     return any(rel == d or rel.startswith(d + "/") for d in USER_DIRS)
 
+
+def _in_component_dir(rel: str) -> bool:
+    """Папки компонентов, которые программа докачивает сама (modules/components.py).
+    Старые сборки везли sing-box в комплекте и вписали его в manifest.txt: удалять его
+    при переходе на версию без бинарников незачем — он перекачивался бы заново."""
+    from modules import components
+    return any(rel.startswith(f"bin/{spec['dir']}/") for spec in components.PINS.values())
+
 _HTTP_TIMEOUT = 15
 _CHUNK = 256 * 1024
 _DETACHED_PROCESS = 0x00000008
@@ -251,7 +259,8 @@ def write_script(app_dir: Path, staged: Path, pid: int, restart_service: bool, r
     keep = set(KEEP_FILES) | {MANIFEST}
     new = set(_files(staged))
     # в пользовательских папках ничего не удаляем — ни при обновлении, ни при откате
-    stale = sorted(f for f in old - new - keep if not _in_user_dir(f))  # были в прошлой версии, в новой нет
+    stale = sorted(f for f in old - new - keep  # были в прошлой версии, в новой нет
+                   if not _in_user_dir(f) and not _in_component_dir(f))
     added = sorted(f for f in new - old - keep if not _in_user_dir(f))  # появятся с новой — при откате убрать
     _backup(app_dir, old, rollback)
 

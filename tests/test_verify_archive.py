@@ -11,8 +11,7 @@ def archive(tmp_path, *, omit=None, flavor="lite", extra=None, manifest_omit=Fal
         name: b"file" for name in (
             "Chimera.exe", "AGENTS.md", "skills/chimera/SKILL.md", "ui/web-next/index.html",
             "modules/locales/ru.json", "modules/locales/en.json", "versions.json", "data-manifest.json",
-            "bin/sing-box/sing-box.exe", "bin/sing-box/libcronet.dll", "bin/zapret-win-bundle/zapret-winws/winws2.exe",
-            "bin/zapret-win-bundle/zapret-winws/WinDivert.dll", "bin/zapret-win-bundle/zapret-winws/WinDivert64.sys",
+            "strategies/hosts/flowseal.txt",
             "ui/web-next/assets/index.js", "lists/example.txt", "strategies/assets/example.bin",
             "bin/webview2/msedgewebview2.exe", "bin/webview2/msedge.dll", "bin/webview2/icudtl.dat",
             "bin/webview2/resources.pak", "bin/webview2/chimera-runtime.json", "webview/lib/runtimes/win-x64/native/WebView2Loader.dll",

@@ -100,6 +100,9 @@ jobs:
       - name: Проверенная конфигурация — живой интерфейс
         run: python tools/smoke_verified_config.py --screenshot verified.png
 
+      - name: Компоненты — живой интерфейс
+        run: python tools/smoke_components.py
+
       - name: WebView2 Runtime для проверки исходников
         run: ./tools/ensure_webview_runtime.ps1
 

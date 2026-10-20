@@ -2,14 +2,14 @@
 
 В отличие от DNS-провайдера (домены из lists/*.txt резолвятся на лету через его
 DoH/UDP), static-провайдер отдаёт фиксированный набор host -> IP из готового
-файла. Первый и пока единственный — hosts-блок Flowseal
-(upstream/zapret-discord-youtube/.service/hosts: GitHub, Telegram, Discord CDN).
+файла. Первый и пока единственный — hosts-блок Flowseal (GitHub, Telegram,
+Discord CDN): tools/port_flowseal.py копирует его из сабмодуля в
+strategies/hosts/flowseal.txt, и дальше он ездит обновлением данных вместе со
+стратегиями.
 
-Файл сабмодуля читается заново при КАЖДОМ применении (см. read_entries) — так
-обновление сабмодуля (git submodule update --remote) подхватывается само, без
-правок кода. Если сабмодуля нет рядом (собранный exe его не тянет) — провайдер
-просто помечается недоступным (available=False, reason) и не участвует в
-применении, никаких падений.
+Файл читается заново при КАЖДОМ применении (см. read_entries) — так обновление
+подхватывается само. Если файла нет — провайдер помечается недоступным
+(available=False, reason) и не участвует в применении, никаких падений.
 """
 
 from modules.i18n import t as _tr
@@ -18,7 +18,7 @@ from modules.errors import ChimeraFileNotFoundError, ChimeraKeyError
 
 from .. import paths
 
-FLOWSEAL_HOSTS_PATH = paths.APP_DIR / "upstream" / "zapret-discord-youtube" / ".service" / "hosts"
+FLOWSEAL_HOSTS_PATH = paths.APP_DIR / "strategies" / "hosts" / "flowseal.txt"
 
 # path — Path до исходника; наружу (в API/front) не отдаём, только через providers().
 _STATIC = [

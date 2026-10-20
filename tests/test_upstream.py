@@ -25,12 +25,10 @@ def test_key_orders_versions(lower, higher):
 def test_current_in_build_reads_versions_json(tmp_path, monkeypatch):
     # в собранной программе git нет — версии сабмодулей пишутся при сборке в versions.json
     vf = tmp_path / "versions.json"
-    vf.write_text('{"Движок zapret2 (winws2)": "v1.0.5.2", "winws-бандл (bol-van)": "6eb463a"}',
-                  encoding="utf-8")
+    vf.write_text('{"Движок zapret2 (winws2)": "v1.0.5.2"}', encoding="utf-8")
     monkeypatch.setattr(upstream.paths, "IS_FROZEN", True)
     monkeypatch.setattr(upstream, "VERSIONS_FILE", vf)
     assert upstream._current(upstream._source("Движок zapret2 (winws2)")) == "v1.0.5.2"
-    assert upstream._current(upstream._source("winws-бандл (bol-van)")) == "6eb463a"
     assert upstream._current(upstream._source("TG-прокси (Flowseal)")) == "—"  # нет в файле
 
 
@@ -115,12 +113,12 @@ def test_frozen_versions_survive_switching_languages(tmp_path, monkeypatch, stor
 
     with i18n.request_language("ru" if stored_lang == "paths" else stored_lang):
         records = {s["path"] if stored_lang == "paths" else s["name"]: "v1.2.3"
-                   for s in upstream._source_specs() if s["kind"] in ("tag", "commit")}
+                   for s in upstream._source_specs() if s["kind"] == "tag"}
     path = tmp_path / "versions.json"
     path.write_text(json.dumps(records, ensure_ascii=False), encoding="utf-8")
     monkeypatch.setattr(upstream, "VERSIONS_FILE", path)
     monkeypatch.setattr(upstream.paths, "IS_FROZEN", True)
     with i18n.request_language(ui_lang):
-        sources = [s for s in upstream.versions() if s["kind"] in ("tag", "commit")]
-    assert len(sources) == 4
+        sources = [s for s in upstream.versions() if s["kind"] == "tag"]
+    assert len(sources) == 3
     assert all(s["version"] == "v1.2.3" for s in sources)

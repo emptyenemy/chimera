@@ -1,11 +1,11 @@
 # name: DEFAULT (zapret2)
 # desc: Официальный пример bol-van (preset2_example.cmd): авто-фейки fake_default_*, autottl, multidisorder. База zapret2.
-# source: zapret-winws/preset2_example.cmd (bol-van) -> формат CHIMERA. Не из Flowseal.
+# source: preset2_example.cmd (bol-van/zapret-win-bundle) -> формат CHIMERA. Не из Flowseal.
 # order: 10
 #
 # Один аргумент winws2 на строку. # — комментарий. Плейсхолдеры путей: {WINWS} {ASSETS} {LISTS}.
 # Эталонная стратегия самого zapret2: использует встроенные блобы fake_default_tls/http/quic
-# (заданы в winws2), авто-TTL и raw-part фильтры WinDivert из бандла. Без game-фильтра.
+# (заданы в winws2), авто-TTL и raw-part фильтры WinDivert из релиза zapret2. Без game-фильтра.
 
 --wf-tcp-out=80,443
 --wf-raw-part=@{WINWS}/windivert.filter/windivert_part.discord_media.txt
@@ -29,7 +29,7 @@
 # --- профиль 2: TLS YouTube (TCP 443) ---
 --filter-tcp=443
 --filter-l7=tls
---hostlist={WINWS}/files/list-youtube.txt
+--hostlist={LISTS}/list-youtube.txt
 --out-range=-d10
 --payload=tls_client_hello
 --lua-desync=fake:blob=fake_default_tls:tcp_md5:repeats=11:tls_mod=rnd,dupsid,sni=www.google.com
@@ -48,7 +48,7 @@
 # --- профиль 4: QUIC YouTube (UDP 443) ---
 --filter-udp=443
 --filter-l7=quic
---hostlist={WINWS}/files/list-youtube.txt
+--hostlist={LISTS}/list-youtube.txt
 --payload=quic_initial
 --lua-desync=fake:blob=quic_google:repeats=11
 --new

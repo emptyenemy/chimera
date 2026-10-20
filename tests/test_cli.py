@@ -336,8 +336,51 @@ def test_tg_commands(capsys, running):
     assert run(capsys, "tg", "stop")[0] == 0
     assert run(capsys, "tg", "stats")[0] == 0
     assert run(capsys, "tg", "regen-secret")[0] == 0
-    assert run(capsys, "tg", "check-update")[0] == 0
     assert ("tg_start", []) in api.calls and api.called("tg_regen_secret") == [[]]
+
+
+_COMPONENTS = {"items": [
+    {"name": "winws", "present": True, "version": "v1.0.5.2", "latest": "v1.0.6", "update": True},
+    {"name": "singbox", "present": False, "version": None, "latest": "v1.14.3", "update": False},
+    {"name": "tgproxy", "present": True, "version": "v1.11.2", "latest": "v1.11.2", "update": False},
+], "checked_at": 1}
+
+
+def test_components_go_through_running_chimera(capsys, running):
+    # при запущенной Chimera — через неё: она перезапустит модуль на новой версии
+    api, _ = running
+    api.extra["components_check"] = _COMPONENTS
+    assert run(capsys, "components", "state")[0] == 0
+    assert run(capsys, "components", "check", "winws")[0] == 0
+    assert run(capsys, "components", "install", "singbox")[0] == 0
+    assert run(capsys, "components", "install", "winws", "--version", "latest")[0] == 0
+    assert api.called("components_check") == [["winws"]]
+    assert api.called("components_install") == [["singbox", "pinned"], ["winws", "latest"]]
+
+
+def test_components_update_takes_latest_where_newer_or_missing(capsys, running):
+    api, _ = running
+    api.extra["components_check"] = _COMPONENTS
+    assert run(capsys, "components", "update")[0] == 0
+    assert api.called("components_install") == [["winws", "latest"], ["singbox", "latest"]]
+    assert run(capsys, "components", "update", "tgproxy")[0] == 0
+    assert api.called("components_install")[-1] == ["tgproxy", "latest"]
+
+
+def test_components_work_without_running_chimera(capsys, stopped, monkeypatch):
+    # агент ставит компоненты и до первого запуска программы
+    from modules import components
+    calls = []
+    monkeypatch.setattr(components, "install", lambda name, version: calls.append((name, version)) or {"name": name})
+    monkeypatch.setattr(components, "status", lambda: {"items": [], "checked_at": None})
+    assert run(capsys, "components", "state")[0] == 0
+    assert run(capsys, "components", "install", "all")[0] == 0
+    assert calls == [(n, "pinned") for n in components.NAMES]
+
+
+def test_components_reject_unknown_name(capsys, running):
+    code, _, err = run(capsys, "components", "install", "nope")
+    assert code == 2 and "nope" in err
 
 
 def test_tg_state_shows_link_and_secret(capsys, running):

@@ -1,10 +1,9 @@
 """Telegram-прокси — интеграция flowseal/tg-ws-proxy.
 
-Ядро (пакет `proxy`) импортируется прямо из сабмодуля upstream/tg-ws-proxy
-и крутится в фоновом потоке со своим asyncio-циклом — трей и окна апстрима
-не используются. Обновление прокси = обновление сабмодуля:
-
-    git submodule update --remote upstream/tg-ws-proxy
+Ядро (пакет `proxy`) — компонент tgproxy (modules/components.py): программа
+докачивает его из тега апстрима сама, в исходниках до первой загрузки берётся
+сабмодуль upstream/tg-ws-proxy. Ядро крутится в фоновом потоке со своим
+asyncio-циклом — трей и окна апстрима не используются.
 
 Настройки (host/port/secret/autostart) — в state.json рядом с модулем.
 """
@@ -23,20 +22,16 @@ import socket
 import sys
 import threading
 import time
-import urllib.request
 from pathlib import Path
 
-from .. import paths
+from .. import components, paths
 
-UPSTREAM = Path(__file__).parent.parent.parent / "upstream" / "tg-ws-proxy"
 STATE_PATH = paths.data_path("tgproxy.json")
 paths.migrate(Path(__file__).parent / "state.json", STATE_PATH)  # разовый перенос со старого места
 LOG_PATH = paths.log_path("tgproxy.log")
 paths.migrate(Path(__file__).parent / "tgproxy.log", LOG_PATH)
 # ядро tg-ws-proxy логирует в этот логгер (см. proxy/*.py: getLogger('tg-mtproto-proxy'))
 _CORE_LOGGER = "tg-mtproto-proxy"
-RELEASES_API = "https://api.github.com/repos/Flowseal/tg-ws-proxy/releases/latest"
-RELEASES_PAGE = "https://github.com/Flowseal/tg-ws-proxy/releases"
 
 DEFAULTS = {
     "host": "127.0.0.1", "port": 1443, "secret": "", "autostart": False,
@@ -118,14 +113,45 @@ def _validate_dc_redirects(value) -> dict:
     return result
 
 
-def _import_core():
-    """Подцепляет пакет proxy из сабмодуля. У сабмодуля есть свои ui/ и utils/,
-    поэтому путь добавляется в КОНЕЦ sys.path — наши одноимённые пакеты в приоритете."""
-    if not (UPSTREAM / "proxy" / "__init__.py").exists():
-        raise ChimeraRuntimeError('err.tgproxy.manager.the_tg_ws_proxy_submodule_is_missing_run_git_sub')
-    if str(UPSTREAM) not in sys.path:
-        sys.path.append(str(UPSTREAM))
-    import proxy  # noqa: F401  (пакет из сабмодуля)
+# откуда загружен пакет proxy и какая это установка: после обновления ядра его
+# модули надо выгрузить, иначе до перезапуска программы работала бы старая версия
+_loaded_from: tuple | None = None
+
+
+def _core_stamp(root: Path) -> tuple:
+    meta = root / components.META
+    try:
+        return str(root), meta.stat().st_mtime_ns
+    except OSError:
+        return str(root), None
+
+
+def _import_core(download: bool = False, reload: bool = False):
+    """Подцепляет пакет proxy из папки ядра. Путь добавляется в КОНЕЦ sys.path —
+    наши одноимённые пакеты в приоритете.
+
+    download — докачать ядро, если его нет (старт прокси); опрос состояния не качает.
+    reload — ядро не запущено, и если на диске другая установка, чем загруженная,
+    её модули выгружаются и импортируются заново."""
+    global _loaded_from
+    if download:
+        components.ensure("tgproxy")
+    root = components.tg_core_dir()
+    if root is None:
+        raise ChimeraRuntimeError('err.tgproxy.manager.core_missing')
+    stamp = _core_stamp(root)
+    if reload and _loaded_from is not None and _loaded_from != stamp:
+        for name in [m for m in sys.modules if m == "proxy" or m.startswith("proxy.")]:
+            del sys.modules[name]
+        old = _loaded_from[0]
+        if old in sys.path:
+            sys.path.remove(old)
+        _loaded_from = None
+    if str(root) not in sys.path:
+        sys.path.append(str(root))
+    import proxy  # noqa: F401  (пакет ядра tg-ws-proxy)
+    if _loaded_from is None:
+        _loaded_from = stamp
     return proxy
 
 
@@ -314,7 +340,7 @@ class TgProxy:
     def start(self) -> dict:
         if self.running:
             return self.state()
-        core = _import_core()
+        core = _import_core(download=True, reload=True)
         self._apply_config(core)
         self._error = None
         self._attach_log()
@@ -405,27 +431,4 @@ class TgProxy:
             "cfproxy": stats.connections_cfproxy,
             "up": human_bytes(stats.bytes_up),
             "down": human_bytes(stats.bytes_down),
-        }
-
-    # --- обновления ---------------------------------------------------------------
-
-    def check_update(self) -> dict:
-        """Сравнивает версию ядра в сабмодуле с последним релизом на GitHub."""
-        current = _import_core().__version__
-        req = urllib.request.Request(
-            RELEASES_API, headers={"User-Agent": "chimera", "Accept": "application/vnd.github+json"}
-        )
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        latest = str(data.get("tag_name", "")).lstrip("v")
-
-        def ver(s):
-            return tuple(int(x) for x in re.findall(r"\d+", s)[:3])
-
-        has_update = bool(latest) and ver(latest) > ver(current)
-        return {
-            "current": current,
-            "latest": latest or None,
-            "has_update": has_update,
-            "url": data.get("html_url") or RELEASES_PAGE,
         }

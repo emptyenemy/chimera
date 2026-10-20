@@ -1,8 +1,8 @@
 """Запуск zapret2 (winws2) с выбранной стратегией.
 
 Стратегии — файлы strategies/*.txt (один аргумент winws2 на строку, # — коммент,
-плейсхолдеры путей). Движок и бинарь берём из бандла bin/zapret-win-bundle.
-Обновление zapret2 = обновление бандла + сабмодуля (см. ROADMAP).
+плейсхолдеры путей). Движок, lua и WinDivert — компонент winws (modules/components.py):
+программа докачивает их из релиза zapret2 сама, если их нет.
 
 winws2.exe требует прав администратора (манифест). Наше приложение и так
 поднимается под админом ради hosts/DNS, поэтому Popen стартует без лишнего UAC.
@@ -22,13 +22,13 @@ import threading
 import time
 from pathlib import Path
 
-from .. import paths, winproc
+from .. import components, paths, winproc
 
 ROOT = Path(__file__).parent.parent.parent
 STRATEGIES_DIR = ROOT / "strategies"
 ASSETS_DIR = STRATEGIES_DIR / "assets"
 HOSTLISTS_DIR = STRATEGIES_DIR / "hostlists"
-WINWS_DIR = ROOT / "bin" / "zapret-win-bundle" / "zapret-winws"
+WINWS_DIR = components.path("winws")
 WINWS_EXE = WINWS_DIR / "winws2.exe"
 LOG_PATH = paths.log_path("winws.log")
 paths.migrate(Path(__file__).parent / "winws.log", LOG_PATH)
@@ -65,32 +65,6 @@ def _placeholders() -> dict[str, str]:
         "{ASSETS}": _abs_posix(ASSETS_DIR),
         "{LISTS}": _abs_posix(HOSTLISTS_DIR),
     }
-
-
-ZAPRET2_DIR = ROOT / "upstream" / "zapret2"
-
-
-def _git_head_stamp(worktree: Path) -> int | None:
-    """mtime_ns файла HEAD реального gitdir рабочей копии — меняется при любом
-    checkout/commit. Сабмодуль хранит в себе не .git-папку, а файл-указатель
-    ("gitdir: ../../.git/modules/..."), поэтому сначала разворачиваем его.
-    None — не удалось определить (нет git вовсе, битый сабмодуль): тогда
-    вызывающий код не кэширует по штампу, а держит значение до перезапуска.
-    """
-    git_file = worktree / ".git"
-    try:
-        if git_file.is_dir():
-            git_dir = git_file
-        elif git_file.is_file():
-            text = git_file.read_text(encoding="utf-8").strip()
-            if not text.startswith("gitdir:"):
-                return None
-            git_dir = (worktree / text.split(":", 1)[1].strip()).resolve()
-        else:
-            return None
-        return (git_dir / "HEAD").stat().st_mtime_ns
-    except OSError:
-        return None
 
 
 def _enable_tcp_timestamps() -> None:
@@ -173,9 +147,6 @@ class WinwsManager:
         # авто-применение фильтров) наслаивают несколько winws2 и они бьются по wf-dup-check.
         self._lock = threading.RLock()
         self.config = self._load()
-        self._version_cache: str | None = None
-        self._version_cached = False
-        self._version_stamp: int | None = None  # mtime HEAD сабмодуля на момент кэширования
         # рантайм-файлы, не в git — досоздать на свежем клоне
         if not USER_HOSTLIST_PATH.exists() or not USER_IPSET_PATH.exists():
             self._regenerate_user_hostlist()
@@ -395,6 +366,8 @@ class WinwsManager:
                 # _kill_leftovers), но службу WinDivert НЕ удаляем — новый инстанс её
                 # переиспользует. Иначе delete+пересоздание драйвера флакает.
                 self.stop(clean_divert=False)
+            # нет движка (первый запуск, папку удалили) — докачиваем закреплённый релиз
+            components.ensure("winws")
             if not WINWS_EXE.exists():
                 raise ChimeraFileNotFoundError('err.winws.manager.winws2_exe_was_not_found_check_bin_zapret_win_bu')
             args = self.build_args(strategy_id)
@@ -520,28 +493,9 @@ class WinwsManager:
     # --- состояние -----------------------------------------------------------
 
     def version(self) -> str | None:
-        """Версия zapret2 из сабмодуля (git-тег). Для отображения в UI.
-
-        Кэшируем: `git describe` на каждый опрос дашборда (раз в 2-3 c) — лишний
-        процесс и заметный вклад в лаги, а тег меняется только через «Обновить»
-        в разделе версий (upstream.update_one -> git checkout нового тега).
-        Инвалидация — по mtime HEAD сабмодуля: checkout его трогает, обычный
-        опрос статуса — нет, так что кэш не протухает попусту.
-        """
-        stamp = _git_head_stamp(ZAPRET2_DIR)
-        if self._version_cached and (stamp is None or stamp == self._version_stamp):
-            return self._version_cache
-        try:
-            out = subprocess.run(
-                ["git", "-C", str(ZAPRET2_DIR), "describe", "--tags"],
-                capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW,
-            )
-            self._version_cache = out.stdout.strip() or None
-        except Exception:
-            self._version_cache = None
-        self._version_stamp = stamp
-        self._version_cached = True
-        return self._version_cache
+        """Версия установленного zapret2 (тег релиза) — для отображения в UI."""
+        inst = components.installed("winws")
+        return inst and inst["version"]
 
     def state(self) -> dict:
         from modules import domains

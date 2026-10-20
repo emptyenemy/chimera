@@ -1,5 +1,6 @@
-/* Обновления: сама программа (хаб: selfupdate, ui/updater.py) и внешние компоненты
-   (git-источники: стратегии Flowseal, zapret2, tg-ws-proxy, ui/upstream). */
+/* Обновления: сама программа (хаб: selfupdate, ui/updater.py) и git-источники
+   (стратегии Flowseal, zapret2, tg-ws-proxy, ui/upstream; только из исходников).
+   Скачиваемые компоненты (winws2, sing-box, ядро tg-ws-proxy) — settings/components.tsx. */
 
 import { useState } from "react"
 import {
@@ -228,7 +229,7 @@ export function AppUpdateCard({ onNotes }: { onNotes: () => void }) {
   )
 }
 
-// --- внешние компоненты --------------------------------------------------------
+// --- git-источники -------------------------------------------------------------
 
 const SOURCE_ICONS: Record<string, LucideIcon> = {
   tag: GitBranchIcon,
@@ -322,7 +323,7 @@ function SourceRow({ s }: { s: Source }) {
   )
 }
 
-// Компоненты обновляются через git — это есть только при запуске из исходников;
+// Источники обновляются через git — это есть только при запуске из исходников;
 // в собранной программе карточки нет. Пиннутые версии, Python, шрифты и онлайн-сервис
 // пользователь сам не обновляет.
 export function SourcesCard() {

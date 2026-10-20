@@ -10,7 +10,7 @@
           системный прокси игнорируют (Store-приложения, Discord). Нужен админ.
   tun   — полный TUN: весь трафик через прокси, кроме локальной сети. Нужен админ.
 
-sing-box.exe тянется одним пиннутым релизом в bin/sing-box/ (см. SINGBOX_*).
+sing-box.exe — компонент singbox (modules/components.py): программа докачивает его сама.
 Настройки (ссылка, списки, приложения, режим, autostart) — в data/proxy.json.
 """
 
@@ -20,24 +20,20 @@ from modules.errors import ChimeraError, ChimeraFileNotFoundError, ChimeraRuntim
 from modules.fileutil import atomic_write_text
 
 import ctypes
-import hashlib
-import io
 import json
 from copy import deepcopy
 import os
 import subprocess
 import threading
 import time
-import urllib.request
 import winreg
-import zipfile
 from pathlib import Path
 
-from modules import domains, paths, winproc
+from modules import components, domains, paths, winproc
 from . import parser, subscription
 
 ROOT = Path(__file__).parent.parent.parent
-SINGBOX_DIR = ROOT / "bin" / "sing-box"
+SINGBOX_DIR = components.path("singbox")
 SINGBOX_EXE = SINGBOX_DIR / "sing-box.exe"
 # libcronet.dll из того же архива нужна ядру только для naive; без неё naive не стартует
 SINGBOX_CRONET = SINGBOX_DIR / "libcronet.dll"
@@ -75,17 +71,6 @@ def _direct_rule() -> dict:
 # ветка реестра WinINet: туда пишем AutoConfigURL, чтобы браузеры подхватили PAC
 _INET_SETTINGS = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 
-# Пиннутая версия: схема конфига sing-box заметно менялась по версиям, поэтому
-# бинарь и генератор конфига должны соответствовать друг другу.
-SINGBOX_VERSION = "1.14.2"
-SINGBOX_URL = (
-    f"https://github.com/SagerNet/sing-box/releases/download/v{SINGBOX_VERSION}/"
-    f"sing-box-{SINGBOX_VERSION}-windows-amd64.zip"
-)
-# sha256 zip-архива релиза (сверен с полем digest ассета в GitHub API и повторным
-# скачиванием). Меняется вместе с SINGBOX_VERSION при обновлении версии.
-SINGBOX_SHA256 = "c2d8bfff918755808781dfdeeb8581b6c91eb3a243d9a7b55483cfc0c0684d32"
-
 # mode: "pac" | "split" | "tun" — см. докстринг модуля; apps — имена процессов для split.
 # subscription — адрес подписки провайдера (секрет, как и link), servers — её серверы ссылками;
 # link — выбранный из них или вставленный вручную (тогда подписки нет);
@@ -115,24 +100,6 @@ def _cleanup_old_exe() -> None:
             (SINGBOX_DIR / f"{name}.old").unlink()
         except OSError:
             pass  # нет файла или ещё занят — приберём в другой раз
-
-
-def _install_core_file(target: Path, data: bytes) -> bool:
-    """Кладёт файл ядра через .new; занятый работающим sing-box отодвигает в .old.
-    -> True, если старый файл был занят и новая версия заработает после перезапуска."""
-    fresh, stale = target.with_name(target.name + ".new"), target.with_name(target.name + ".old")
-    fresh.write_bytes(data)
-    try:
-        os.replace(fresh, target)
-        return False
-    except PermissionError:
-        # перезаписать занятый exe/dll Windows не даёт, а переименовать — даёт
-        try:
-            os.replace(target, stale)
-            os.replace(fresh, target)
-        except OSError as e:
-            raise ChimeraRuntimeError('err.proxy.manager.could_not_replace_sing_box_exe', p0=e) from e
-        return True
 
 
 class ProxyManager:
@@ -370,37 +337,14 @@ class ProxyManager:
         return ver
 
     def download_core(self) -> dict:
-        """Качает пиннутый релиз sing-box и подменяет им sing-box.exe в bin/sing-box/.
+        """Скачать закреплённую версию sing-box (кнопка «Скачать sing-box»).
 
-        Пишем сначала во временный sing-box.exe.new — если прокси запущен, сам
-        sing-box.exe занят и прямая перезапись падает PermissionError. Windows,
-        в отличие от перезаписи, разрешает ПЕРЕИМЕНОВАТЬ запущенный exe — на этот
-        случай старый файл уезжает в sing-box.exe.old (работающий процесс
-        доработает на нём), а новый становится sing-box.exe. Новая версия
-        подхватится только после перезапуска прокси — сигналим об этом полем
-        restart_required (и человекочитаемым message) в ответе.
-        """
-        SINGBOX_DIR.mkdir(parents=True, exist_ok=True)
-        _cleanup_old_exe()
-        req = urllib.request.Request(SINGBOX_URL, headers={"User-Agent": "chimera"})
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            blob = resp.read()
-        digest = hashlib.sha256(blob).hexdigest()
-        if digest != SINGBOX_SHA256:
-            raise ChimeraRuntimeError('err.proxy.manager.the_downloaded_sing_box_archive_failed_sha256_ve', p0=SINGBOX_VERSION)
-        with zipfile.ZipFile(io.BytesIO(blob)) as z:
-            members = {n.rsplit("/", 1)[-1]: n for n in z.namelist()}
-            if "sing-box.exe" not in members:
-                raise ChimeraRuntimeError('err.proxy.manager.the_archive_does_not_contain_sing_box_exe')
-            files = {name: z.read(members[name]) for name in SINGBOX_FILES if name in members}
-
-        restart_required = False
-        for name, data in files.items():
-            restart_required |= _install_core_file(SINGBOX_DIR / name, data)
-
+        Занятый работающим прокси sing-box.exe отодвигается в .old, новая версия
+        подхватится после перезапуска — об этом restart_required и message."""
+        entry = components.install("singbox")
         self._core_version_cached = False  # скачали новый бинарь — пересчитать версию
         result = {"present": True, "version": self.core_version()}
-        if restart_required:
+        if entry.get("restart_required"):
             result["restart_required"] = True
             result["message"] = (
                 _tr('msg.modules.proxy.manager.sing_box_updated_restart_the_running_proxy_to_us')
@@ -742,6 +686,8 @@ class ProxyManager:
         with self._lock:
             if self.running:
                 self.stop()
+            if components.ensure("singbox"):  # нет ядра (первый запуск, папку удалили) — докачиваем
+                self._core_version_cached = False
             if not SINGBOX_EXE.exists():
                 raise ChimeraFileNotFoundError('err.proxy.manager.sing_box_is_not_installed_click_download_sing_bo')
             cfg = self.build_config()
