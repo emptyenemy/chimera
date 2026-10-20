@@ -1,5 +1,5 @@
 # name: ALT8
-# desc: чистый fake, fooling=badseq (+2).
+# desc: чистый fake: стандартный TLS-фейк без tls-mod, HTTP — sferum, fooling=badseq (+2).
 # source: Flowseal "general (ALT8).bat" -> winws2 (lua-desync). Генератор: tools/port_flowseal.py
 # order: 37
 #
@@ -12,10 +12,10 @@
 --lua-init=@{WINWS}/lua/zapret-lib.lua
 --lua-init=@{WINWS}/lua/zapret-antidpi.lua
 --blob=quic_google:@{ASSETS}/quic_initial_www_google_com.bin
---blob=tls_google:@{ASSETS}/tls_clienthello_www_google_com.bin
---blob=tls_max:@{ASSETS}/tls_clienthello_max_ru.bin
 --blob=udp_discord:@{ASSETS}/ACTIVE_DISCORD_UDP.bin
 --blob=udp_game:@{ASSETS}/ACTIVE_GAME_UDP.bin
+--blob=tls_sferum:@{ASSETS}/tls_clienthello_www_sferum_ru.bin
+--blob=zero64:0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 
 # --- профиль 1: QUIC по hostlist ---
 --filter-udp=443
@@ -40,14 +40,14 @@
 --filter-tcp=2053,2083,2087,2096,8443
 --hostlist-domains=discord.media
 --payload=tls_client_hello
---lua-desync=fake:blob=tls_google:tcp_seq=2:repeats=6
+--lua-desync=fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6
 --new
 
 # --- профиль 4: Google TLS (443) ---
 --filter-tcp=443
 --hostlist={LISTS}/list-google.txt
 --payload=tls_client_hello
---lua-desync=fake:blob=tls_google:tcp_seq=2:repeats=6:ip_id=zero
+--lua-desync=fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6:ip_id=zero
 --new
 
 # --- профиль 5: Общий HTTP/TLS по hostlist ---
@@ -59,9 +59,9 @@
 --ipset-exclude={LISTS}/ipset-exclude.txt
 --ipset-exclude={LISTS}/ipset-exclude-user.txt
 --payload=tls_client_hello
---lua-desync=fake:blob=tls_google:tcp_seq=2:repeats=6
+--lua-desync=fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6
 --payload=http_req
---lua-desync=fake:blob=tls_max:tcp_seq=2:repeats=6
+--lua-desync=fake:blob=tls_sferum:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6
 --new
 
 # --- профиль 6: QUIC fallback по IP (ipset) ---
@@ -85,9 +85,9 @@
 --ipset-exclude={LISTS}/ipset-exclude.txt
 --ipset-exclude={LISTS}/ipset-exclude-user.txt
 --payload=tls_client_hello
---lua-desync=fake:blob=tls_google:tcp_seq=2:repeats=6
+--lua-desync=fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6
 --payload=http_req
---lua-desync=fake:blob=tls_max:tcp_seq=2:repeats=6
+--lua-desync=fake:blob=tls_sferum:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6
 --new
 
 # --- профиль 8: GAME TCP (включается game-фильтром) ---
@@ -96,10 +96,13 @@
 --ipset={LISTS}/ipset-user.txt
 --ipset-exclude={LISTS}/ipset-exclude.txt
 --ipset-exclude={LISTS}/ipset-exclude-user.txt
---out-range=-n3
---payload=all
---lua-desync=fake:blob=tls_google:tcp_seq=2:repeats=6
---lua-desync=fake:blob=tls_max:tcp_seq=2:repeats=6
+--out-range=<n3
+--payload=tls_client_hello
+--lua-desync=fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6
+--payload=http_req
+--lua-desync=fake:blob=tls_sferum:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6
+--payload=known,unknown
+--lua-desync=fake:blob=tls_sferum:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6:payload=~empty,http_req,tls_client_hello
 --new
 
 # --- профиль 9: GAME UDP (включается game-фильтром) ---
@@ -108,6 +111,10 @@
 --ipset={LISTS}/ipset-user.txt
 --ipset-exclude={LISTS}/ipset-exclude.txt
 --ipset-exclude={LISTS}/ipset-exclude-user.txt
---out-range=-n2
---payload=all
---lua-desync=fake:blob=udp_game:repeats=12
+--out-range=<n2
+--payload=quic_initial
+--lua-desync=fake:blob=fake_default_quic:repeats=12
+--payload=wireguard_initiation,dht,discord_ip_discovery,stun
+--lua-desync=fake:blob=zero64:repeats=12
+--payload=known,unknown
+--lua-desync=fake:blob=udp_game:repeats=12:payload=~empty,quic_initial,wireguard_initiation,dht,discord_ip_discovery,stun

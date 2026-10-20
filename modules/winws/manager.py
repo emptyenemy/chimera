@@ -93,6 +93,19 @@ def _git_head_stamp(worktree: Path) -> int | None:
         return None
 
 
+def _enable_tcp_timestamps() -> None:
+    """fooling tcp_ts правит опцию Timestamp, которой в Windows по умолчанию нет в
+    пакетах (zapret2 manual: tcp_ts «only functions if the Timestamp option is already
+    present»). Без неё такие фейки уходят неиспорченными. Flowseal включает её так же
+    перед каждым запуском; настройка системная и безвредная, повторный вызов ничего
+    не меняет. Неудача запуску не мешает — стратегия просто работает слабее."""
+    try:
+        subprocess.run(["netsh", "interface", "tcp", "set", "global", "timestamps=enabled"],
+                       capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
 def _system_pids() -> list[int]:
     """PID всех живых winws2.exe в системе — включая запущенные ПРОШЛОЙ сессией.
 
@@ -294,8 +307,14 @@ class WinwsManager:
 
     def build_args(self, strategy_id: str) -> list[str]:
         """Аргументы winws2 из файла стратегии (без самого exe)."""
+        from . import filters
         path = self._strategy_path(strategy_id)
         subs = _placeholders()
+        # «Любой IP»: ipset-all пуст, а zapret считает ограничение по IP снятым, только
+        # когда пусты ВСЕ ipset профиля. Наш ipset-user с заглушкой это ограничение бы
+        # вернул, и «любой» работал бы как «нет» — поэтому в этом режиме его не подключаем.
+        any_ip = filters.ipset_state() == "any"
+        user_ipset = "--ipset=" + subs["{LISTS}"] + "/" + USER_IPSET_PATH.name
         lines: list[str] = []
         for raw in path.read_text(encoding="utf-8").splitlines():
             line = raw.strip()
@@ -303,6 +322,8 @@ class WinwsManager:
                 continue
             for ph, val in subs.items():
                 line = line.replace(ph, val)
+            if any_ip and line == user_ipset:
+                continue
             lines.append(line)
         return self._apply_game_filter(lines)
 
@@ -377,6 +398,8 @@ class WinwsManager:
             if not WINWS_EXE.exists():
                 raise ChimeraFileNotFoundError('err.winws.manager.winws2_exe_was_not_found_check_bin_zapret_win_bu')
             args = self.build_args(strategy_id)
+            if any(":tcp_ts" in a for a in args):
+                _enable_tcp_timestamps()
             self._error = None
             # вывод winws2 — в файл, не в PIPE: процесс долгоживущий и болтливый,
             # неосушаемый PIPE-буфер забьётся и повесит winws2.

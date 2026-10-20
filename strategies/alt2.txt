@@ -15,6 +15,7 @@
 --blob=tls_google:@{ASSETS}/tls_clienthello_www_google_com.bin
 --blob=udp_discord:@{ASSETS}/ACTIVE_DISCORD_UDP.bin
 --blob=udp_game:@{ASSETS}/ACTIVE_GAME_UDP.bin
+--blob=zero64:0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 
 # --- профиль 1: QUIC по hostlist ---
 --filter-udp=443
@@ -91,9 +92,9 @@
 --ipset={LISTS}/ipset-user.txt
 --ipset-exclude={LISTS}/ipset-exclude.txt
 --ipset-exclude={LISTS}/ipset-exclude-user.txt
---out-range=-n3
---payload=all
---lua-desync=multisplit:pos=2:seqovl=652:seqovl_pattern=tls_google
+--out-range=<n3
+--payload=known,unknown
+--lua-desync=multisplit:pos=2:seqovl=652:seqovl_pattern=tls_google:payload=known,unknown
 --new
 
 # --- профиль 9: GAME UDP (включается game-фильтром) ---
@@ -102,6 +103,10 @@
 --ipset={LISTS}/ipset-user.txt
 --ipset-exclude={LISTS}/ipset-exclude.txt
 --ipset-exclude={LISTS}/ipset-exclude-user.txt
---out-range=-n2
---payload=all
---lua-desync=fake:blob=udp_game:repeats=12
+--out-range=<n2
+--payload=quic_initial
+--lua-desync=fake:blob=fake_default_quic:repeats=12
+--payload=wireguard_initiation,dht,discord_ip_discovery,stun
+--lua-desync=fake:blob=zero64:repeats=12
+--payload=known,unknown
+--lua-desync=fake:blob=udp_game:repeats=12:payload=~empty,quic_initial,wireguard_initiation,dht,discord_ip_discovery,stun

@@ -14,6 +14,7 @@
 --blob=quic_google:@{ASSETS}/quic_initial_www_google_com.bin
 --blob=udp_discord:@{ASSETS}/ACTIVE_DISCORD_UDP.bin
 --blob=udp_game:@{ASSETS}/ACTIVE_GAME_UDP.bin
+--blob=zero64:0x00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
 
 # --- профиль 1: QUIC по hostlist ---
 --filter-udp=443
@@ -39,7 +40,9 @@
 --filter-tcp=80,443,2053,2083,2087,2096,8443
 --ipset-exclude={LISTS}/ipset-exclude.txt
 --ipset-exclude={LISTS}/ipset-exclude-user.txt
+--payload=empty
 --lua-desync=syndata
+--payload=tls_client_hello,http_req
 --lua-desync=multidisorder_legacy
 --new
 
@@ -49,10 +52,11 @@
 --ipset={LISTS}/ipset-user.txt
 --ipset-exclude={LISTS}/ipset-exclude.txt
 --ipset-exclude={LISTS}/ipset-exclude-user.txt
---out-range=-n4
---payload=all
+--out-range=<n4
+--payload=empty
 --lua-desync=syndata
---lua-desync=multidisorder_legacy
+--payload=known,unknown
+--lua-desync=multidisorder_legacy:payload=known,unknown
 --new
 
 # --- профиль 5: QUIC fallback по IP (ipset) ---
@@ -73,6 +77,10 @@
 --ipset={LISTS}/ipset-user.txt
 --ipset-exclude={LISTS}/ipset-exclude.txt
 --ipset-exclude={LISTS}/ipset-exclude-user.txt
---out-range=-n3
---payload=all
---lua-desync=fake:blob=udp_game:repeats=14
+--out-range=<n3
+--payload=quic_initial
+--lua-desync=fake:blob=fake_default_quic:repeats=14
+--payload=wireguard_initiation,dht,discord_ip_discovery,stun
+--lua-desync=fake:blob=zero64:repeats=14
+--payload=known,unknown
+--lua-desync=fake:blob=udp_game:repeats=14:payload=~empty,quic_initial,wireguard_initiation,dht,discord_ip_discovery,stun
