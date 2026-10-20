@@ -1,4 +1,4 @@
-"""Генератор стратегий tools/port_flowseal.py.
+"""Генератор стратегий tools/port_flowseal.py (ядро перевода — modules/winws/port.py).
 
 Две части:
 * перевод отдельных профилей winws1 -> winws2 на маленьких синтетических
@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pytest
 
+from modules.winws import port as core
+
 ROOT = Path(__file__).resolve().parent.parent
 STRATEGIES_DIR = ROOT / "strategies"
 SRC = ROOT / "upstream" / "zapret-discord-youtube"
@@ -26,6 +28,7 @@ spec = importlib.util.spec_from_file_location("port_flowseal", ROOT / "tools" / 
 port_flowseal = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(port_flowseal)
 P = port_flowseal
+C = core  # ядро перевода: modules/winws/port.py
 
 needs_src = pytest.mark.skipif(
     not (SRC / "general.bat").exists(),
@@ -37,7 +40,7 @@ GAME_UDP = ["--filter-udp=%GameFilterUDP%", '--ipset="%LISTS%ipset-all.txt"']
 
 
 def lua(*toks, blobs=None):
-    return P.translate_profile([t.replace('"', "") for t in toks], blobs)[1]
+    return C.translate_profile([t.replace('"', "") for t in toks], blobs)[1]
 
 
 def groups(lines):
@@ -127,7 +130,7 @@ def test_same_blob_for_tls_and_http_is_not_collapsed():
 
 
 def test_any_protocol_udp_groups_like_nfqws1():
-    blobs = P.BlobRegistry()
+    blobs = C.BlobRegistry()
     g = groups(lua(*GAME_UDP, "--dpi-desync=fake", "--dpi-desync-repeats=12", "--dpi-desync-any-protocol=1",
                    '--dpi-desync-fake-unknown-udp="%BIN%ACTIVE_GAME_UDP.bin"', "--dpi-desync-cutoff=n2", blobs=blobs))
     assert g == [
@@ -160,7 +163,7 @@ def test_udp_discord_and_stun_with_same_blobs_share_group():
 
 
 def test_fake_unknown_default_is_256_zero_bytes():
-    blobs = P.BlobRegistry()
+    blobs = C.BlobRegistry()
     g = groups(lua(*GAME_TCP, "--dpi-desync=fake", "--dpi-desync-any-protocol=1",
                    '--dpi-desync-fake-tls="%BIN%stun.bin"', blobs=blobs))
     assert g[-1] == ("known,unknown", ["fake:blob=zero256:payload=~empty,http_req,tls_client_hello"])
@@ -186,7 +189,7 @@ def test_cutoff_is_exclusive_bound(cutoff, expected):
 
 
 def test_cutoff_unknown_mode_raises():
-    with pytest.raises(P.PortError):
+    with pytest.raises(C.PortError):
         lua(*GAME_UDP, "--dpi-desync=fake", "--dpi-desync-cutoff=x3")
 
 
@@ -219,7 +222,7 @@ def test_ts_fooling_uses_nfqws1_default_increment():
 
 
 def test_unknown_fooling_raises():
-    with pytest.raises(P.PortError):
+    with pytest.raises(C.PortError):
         lua("--filter-tcp=443", "--dpi-desync=fake", "--dpi-desync-fooling=hopbyhop")
 
 
@@ -284,7 +287,7 @@ def test_hostfakesplit_midhost_is_separate_option():
 
 
 def test_hostfakesplit_unknown_mod_raises():
-    with pytest.raises(P.PortError):
+    with pytest.raises(C.PortError):
         lua("--filter-tcp=443", "--dpi-desync=hostfakesplit", "--dpi-desync-hostfakesplit-mod=midhost=sld")
 
 
@@ -294,18 +297,18 @@ def test_hostfakesplit_unknown_mod_raises():
 @pytest.mark.parametrize("tok", ["--dpi-desync-start=n2", "--dpi-desync-ttl=5", "--dpi-desync-fakedsplit-mod=altorder=1",
                                  "--dup=1", "--hostcase"])
 def test_unknown_option_raises(tok):
-    with pytest.raises(P.PortError, match="неизвестная опция"):
+    with pytest.raises(C.PortError, match="неизвестная опция"):
         lua("--filter-tcp=443", "--dpi-desync=fake", tok)
 
 
 @pytest.mark.parametrize("method", ["split2", "fake,disorder", "rst", "fakeknown"])
 def test_unknown_method_raises(method):
-    with pytest.raises(P.PortError, match="метод"):
+    with pytest.raises(C.PortError, match="метод"):
         lua("--filter-tcp=443", "--dpi-desync=" + method)
 
 
 def test_fakedsplit_with_position_list_raises():
-    with pytest.raises(P.PortError):
+    with pytest.raises(C.PortError):
         lua("--filter-tcp=443", "--dpi-desync=fakedsplit", "--dpi-desync-split-pos=1,midsld")
 
 
@@ -342,7 +345,7 @@ def test_syndata_without_any_protocol():
     ("9lives.bin", "b_9lives"),
 ])
 def test_blob_name(fname, name):
-    assert P.blob_name(fname) == name
+    assert C.blob_name(fname) == name
 
 
 def test_new_blob_is_declared_by_file_name(tmp_path):
@@ -361,7 +364,7 @@ def test_render_all_is_atomic(tmp_path):
     bat(src, ["--filter-tcp=443", "--dpi-desync=fake"], name="general.bat")
     bat(src, ["--filter-tcp=443", "--dpi-desync=fake", "--dpi-desync-bogus=1"], name="general (ALT).bat")
     out = tmp_path / "out"
-    with pytest.raises(P.PortError, match=r"general \(ALT\)\.bat"):
+    with pytest.raises(C.PortError, match=r"general \(ALT\)\.bat"):
         P.main(src=src, out=out)
     assert not out.exists()
 
