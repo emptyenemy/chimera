@@ -1,0 +1,18 @@
+# Российские зоны: сайты в .ru, .su, .рф и других зонах — всегда напрямую
+# Запись из одной метки (ru) — это все домены зоны; подключается на странице «Прокси», как russia-direct
+# Источник: data/tld-ru из v2fly/domain-list-community, коммит 497bef95124ac98a70ed865bb8aaaa8e9a4ff66e
+# https://github.com/v2fly/domain-list-community/tree/497bef95124ac98a70ed865bb8aaaa8e9a4ff66e/data — лицензия MIT, © 2018-2019 V2Ray
+# Сервисы — в списке russia-direct.
+# Сгенерировано tools/gen_direct_lists.py — правьте tools/data/russia-direct-base.txt, а не этот файл.
+moscow
+ru
+su
+tatar
+xn--80adxhks
+xn--80asehdb
+xn--80aswg
+xn--c1avg
+xn--d1acj3b
+xn--p1acf
+xn--p1ai
+yandex
