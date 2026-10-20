@@ -101,4 +101,15 @@ def _shape(target: str, d: dict) -> dict:
         "rank": wl.get("rank"),                        # ранг популярности (whitelist)
         "last_ok": wl.get("last_ok"),                  # когда последний раз был доступен
         "ptr": d.get("reverse_lookup") or [],          # обратные DNS-записи (PTR)
+        # жалобы пользователей сервиса на недоступность по дням (обычно две недели):
+        # всплеск при «не заблокирован в реестре» — признак свежей блокировки по DPI
+        "complaints": _complaints(d.get("complaints")),
     }
+
+
+def _complaints(raw) -> dict | None:
+    days = [{"date": str(c.get("date")), "count": int(c.get("count") or 0)}
+            for c in (raw or []) if isinstance(c, dict) and c.get("date")]
+    if not days:
+        return None
+    return {"total": sum(c["count"] for c in days), "days": days}
