@@ -46,7 +46,7 @@ from modules import (
 from modules import discord as discord_cache
 from modules.errors import ChimeraError
 from modules.dns_jumper import DnsJumper
-from modules.hosts import HostsManager
+from modules.hosts import HostsManager, static_providers
 from modules.proxy import ProxyManager
 from modules.tgproxy import TgProxy
 from modules.version import FLAVOR, VERSION
@@ -683,6 +683,9 @@ class Api:
                 except Exception:
                     pass  # нет сети — сверимся при следующем заходе
                 self.hub.poke("components")
+                if self._trial.active is None and not self._autotune.blocks_changes():
+                    self._hosts_sources_background()
+                    self.hub.poke("hosts")
             if self._bg_stop.wait(3600):
                 return
 
@@ -841,7 +844,7 @@ class Api:
                               "enabled", "install", "uninstall", "apply", "reset", "panic", "restore"})
 
     # сверка с апстримом — только сеть, хотя в имени и есть «update»
-    _READ_NAMES = frozenset({"components_check", "upstream_check_updates", "doctor_run", "doctor_report", "providers_list",
+    _READ_NAMES = frozenset({"components_check", "hosts_source_check", "upstream_check_updates", "doctor_run", "doctor_report", "providers_list",
                              "config_export", "config_import_preview", "config_backups", "config_backup_preview", "config_backup_compare", "config_verified",
                               "appearance_preview", "route_explain", "lists_validate", "lists_index",
                               "autotune_catalog", "autotune_diagnose", "autotune_share", "autotune_methods", "data_check",
@@ -1052,6 +1055,71 @@ class Api:
             })
         except Exception as e:
             return _err(e)
+
+    # --- источники hosts по ссылке (modules/hosts/static_providers.py) -------------
+
+    def hosts_source_check(self, source_id):
+        """Сверить источник hosts со свежим файлом по его ссылке (ходит в сеть)."""
+        try:
+            return _ok(static_providers.check(source_id))
+        except Exception as e:
+            return _err(e)
+
+    def hosts_source_update(self, source_id):
+        """Скачать свежий файл источника; если он включён и записи поменялись — сразу
+        переписать блок в системном hosts."""
+        try:
+            with self._mutation_lock:
+                remote = self._backup_owner("hosts_source_update", source_id)
+                if remote is not None:
+                    return remote
+                return _ok(self._hosts_source_update(source_id))
+        except Exception as e:
+            return _err(e)
+
+    def _hosts_source_update(self, source_id) -> dict:
+        bound = bool(self.hosts.assignments().get(source_id))
+        if bound and not is_admin():
+            # копию не качаем: применить её всё равно нельзя, а молча лежащая
+            # свежая копия подменила бы записи при следующей пересинхронизации
+            raise ChimeraError("err.admin.hosts")
+        result = static_providers.update(source_id)
+        result["applied"] = False
+        if result["changed"] and bound:
+            self.hosts.resync()
+            result["applied"] = True
+        return result
+
+    @_auto_snapshot(('dns', 'hosts'))
+    def hosts_source_add(self, name, url):
+        """Свой источник hosts по https-ссылке — становится провайдером на вкладке Hosts."""
+        try:
+            return _ok(self.hosts.add_source(name, url))
+        except Exception as e:
+            return _err(e)
+
+    def hosts_source_set_auto(self, source_id, value):
+        """Автообновление источника: раз в сутки скачивать и сразу применять изменения."""
+        try:
+            return _ok(static_providers.set_auto(source_id, bool(value)))
+        except Exception as e:
+            return _err(e)
+
+    def _hosts_sources_background(self) -> None:
+        """Суточный проход по включённым источникам: с автообновлением — обновить и
+        применить, без него — только сверить, чтобы вкладка показала «устарел»."""
+        bound = self.hosts.assignments()
+        for p in static_providers.providers():
+            if not bound.get(p["id"]):
+                continue
+            try:
+                if p["auto"]:
+                    with self._mutation_lock:
+                        self._hosts_source_update(p["id"])
+                else:
+                    static_providers.check(p["id"])
+            except Exception as e:
+                applog.write(f"hosts: источник {p['name']} не обновлён — {e}")
 
     def hosts_state(self):
         """Лёгкое состояние для дашборда (без провайдеров/списков)."""

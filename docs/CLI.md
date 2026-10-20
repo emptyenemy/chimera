@@ -126,6 +126,10 @@
 | Hosts → «Добавить провайдера» | `chimera hosts provider-add <имя> <doh> <серверы…>` | app |
 | Hosts → провайдер → «Удалить» | `chimera hosts provider-delete <id>` | app |
 | Hosts → провайдер → «Пинг» | `chimera hosts ping <id>` | read |
+| Hosts → «Добавить источник по ссылке» | `chimera hosts source-add <имя> <ссылка>` | app |
+| Hosts → источник → «Проверить» | `chimera hosts source-check <провайдер>` | read |
+| Hosts → источник → «Обновить» | `chimera hosts source-update <провайдер>` | system |
+| Hosts → источник → «Обновлять автоматически» | `chimera hosts source-auto <провайдер> <on|off>` | app |
 | Hosts → фоновые опции | `chimera hosts background [настройки…]` | app |
 | DNS: вся вкладка | `chimera dns state` | read |
 | DNS → «Проверить скорость» | `chimera dns ping [id]` | read |
@@ -1024,6 +1028,48 @@ chimera hosts provider-delete my
 
 ```
 chimera hosts ping comss
+```
+
+#### `chimera hosts source-add <имя> <ссылка>`
+
+Добавить свой источник hosts по https-ссылке. Файл сразу скачивается и проверяется; источник появляется среди провайдеров hosts, включается командой `hosts assign`. Удаляется как провайдер: `hosts provider-delete`. Уровень: изменение приложения.
+
+- `имя` — str
+- `ссылка` — str
+
+```
+chimera hosts source-add "My hosts" https://example.com/hosts.txt
+```
+
+#### `chimera hosts source-check <провайдер>`
+
+Сверить источник hosts (встроенный Flowseal или свой) со свежим файлом по его ссылке: актуален ли, сколько записей добавилось и пропало. Ничего не меняет. Уровень: чтение.
+
+- `провайдер` — id источника из `hosts overview`, например flowseal-hosts
+
+```
+chimera hosts source-check flowseal-hosts
+```
+
+#### `chimera hosts source-update <провайдер>`
+
+Скачать свежий файл источника hosts. Если источник включён и записи поменялись, блок в системном hosts сразу переписывается (нужны права администратора). Уровень: изменение системы.
+
+- `провайдер` — id источника из `hosts overview`
+
+```
+chimera hosts source-check flowseal-hosts && chimera hosts source-update flowseal-hosts
+```
+
+#### `chimera hosts source-auto <провайдер> <on|off>`
+
+Автообновление источника hosts: раз в сутки скачивать свежий файл и сразу применять изменения. По умолчанию выключено — hosts может направить любой домен на чужой адрес. Уровень: изменение приложения.
+
+- `провайдер` — id источника из `hosts overview`
+- `значение` — bool
+
+```
+chimera hosts source-auto flowseal-hosts on
 ```
 
 #### `chimera hosts background [настройки…]`

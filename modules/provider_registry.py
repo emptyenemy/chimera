@@ -21,7 +21,7 @@ def listing(assignments: dict) -> list[dict]:
     """Все провайдеры, включая скрытые, с тем, где они используются."""
     hidden = hidden_ids()
     items = [{**p, "kind": "dns"} for p in dns_providers.load_all()]
-    items += [{**p, "kind": "static", "builtin": True} for p in static_providers.providers()]
+    items += [{**p, "kind": "static"} for p in static_providers.providers()]
     for p in items:
         p["hidden"] = bool(p.get("builtin")) and p["id"] in hidden
         bound = assignments.get(p["id"])

@@ -115,7 +115,7 @@ class HostsManager:
 
     def providers(self) -> list[dict]:
         dns = [{**p, "type": "dns"} for p in dns_providers.load_all() if p.get("unblock")]
-        return dns + [{**p, "builtin": True} for p in static_providers.providers()]
+        return dns + static_providers.providers()
 
     def visible_providers(self) -> list[dict]:
         """Для вкладки: без встроенных, которые пользователь скрыл. Остальным частям нужны все."""
@@ -144,8 +144,15 @@ class HostsManager:
         # из вкладки Hosts добавляют только «обходные» провайдеры → unblock=True
         return dns_providers.add(name, servers=servers, doh=doh, unblock=True)
 
+    def add_source(self, name: str, url: str) -> dict:
+        """Свой источник hosts по ссылке (static-провайдер)."""
+        return static_providers.add_source(name, url)
+
     def delete_provider(self, provider_id: str) -> dict:
-        dns_providers.delete(provider_id)
+        if static_providers.is_user_source(provider_id):
+            static_providers.delete_source(provider_id)
+        else:
+            dns_providers.delete(provider_id)
         # снять его привязки и пересинхронизировать hosts
         st = self._load_state()
         if provider_id in st.get("assignments", {}):

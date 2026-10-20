@@ -63,7 +63,7 @@ def test_providers_lists_flowseal_with_type_static():
 
 def test_providers_marks_unavailable_when_file_missing(monkeypatch, tmp_path):
     missing = tmp_path / "nope" / "hosts"
-    monkeypatch.setitem(static_providers._STATIC[0], "path", missing)
+    monkeypatch.setattr(static_providers, "FLOWSEAL_HOSTS_PATH", missing)
     items = static_providers.providers()
     flowseal = next(p for p in items if p["id"] == "flowseal-hosts")
     assert flowseal["available"] is False
@@ -77,7 +77,7 @@ def test_get_unknown_id_raises_keyerror():
 
 def test_read_entries_missing_file_raises_filenotfound(monkeypatch, tmp_path):
     missing = tmp_path / "nope" / "hosts"
-    monkeypatch.setitem(static_providers._STATIC[0], "path", missing)
+    monkeypatch.setattr(static_providers, "FLOWSEAL_HOSTS_PATH", missing)
     with pytest.raises(FileNotFoundError):
         static_providers.read_entries("flowseal-hosts")
 
@@ -85,7 +85,7 @@ def test_read_entries_missing_file_raises_filenotfound(monkeypatch, tmp_path):
 def test_read_entries_reads_and_parses_file(monkeypatch, tmp_path):
     hosts_file = tmp_path / "hosts"
     hosts_file.write_text("9.9.9.9 example.org\n", encoding="utf-8")
-    monkeypatch.setitem(static_providers._STATIC[0], "path", hosts_file)
+    monkeypatch.setattr(static_providers, "FLOWSEAL_HOSTS_PATH", hosts_file)
     assert static_providers.read_entries("flowseal-hosts") == [{"ip": "9.9.9.9", "host": "example.org"}]
 
 
@@ -93,7 +93,7 @@ def test_read_entries_rereads_file_each_call(monkeypatch, tmp_path):
     """Обновление сабмодуля должно подхватываться без правок кода — читаем заново каждый раз."""
     hosts_file = tmp_path / "hosts"
     hosts_file.write_text("1.1.1.1 first.example\n", encoding="utf-8")
-    monkeypatch.setitem(static_providers._STATIC[0], "path", hosts_file)
+    monkeypatch.setattr(static_providers, "FLOWSEAL_HOSTS_PATH", hosts_file)
     assert static_providers.read_entries("flowseal-hosts")[0]["ip"] == "1.1.1.1"
 
     hosts_file.write_text("2.2.2.2 first.example\n", encoding="utf-8")

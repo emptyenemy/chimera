@@ -126,6 +126,10 @@ Levels exist so that remote channels can be restricted. The proxy link is hidden
 | Hosts → “Add provider” | `chimera hosts provider-add <name> <doh> <servers…>` | app |
 | Hosts → provider → “Delete” | `chimera hosts provider-delete <id>` | app |
 | Hosts → provider → “Ping” | `chimera hosts ping <id>` | read |
+| Hosts → “Add a source by link” | `chimera hosts source-add <name> <link>` | app |
+| Hosts → source → “Check” | `chimera hosts source-check <provider>` | read |
+| Hosts → source → “Update” | `chimera hosts source-update <provider>` | system |
+| Hosts → source → “Update automatically” | `chimera hosts source-auto <provider> <on|off>` | app |
 | Hosts → background options | `chimera hosts background [settings…]` | app |
 | DNS: the whole tab | `chimera dns state` | read |
 | DNS → “Test speed” | `chimera dns ping [id]` | read |
@@ -1024,6 +1028,48 @@ Check that a hosts provider is reachable. Level: read-only.
 
 ```
 chimera hosts ping comss
+```
+
+#### `chimera hosts source-add <name> <link>`
+
+Add your own hosts source by an https link. The file is downloaded and checked right away; the source appears among the hosts providers and is turned on with `hosts assign`. Delete it like a provider: `hosts provider-delete`. Level: changes the app.
+
+- `name` — str
+- `link` — str
+
+```
+chimera hosts source-add "My hosts" https://example.com/hosts.txt
+```
+
+#### `chimera hosts source-check <provider>`
+
+Compare a hosts source (the built-in Flowseal one or your own) with the latest file at its link: whether it is current and how many entries were added or dropped. Changes nothing. Level: read-only.
+
+- `provider` — source id from `hosts overview`, for example flowseal-hosts
+
+```
+chimera hosts source-check flowseal-hosts
+```
+
+#### `chimera hosts source-update <provider>`
+
+Download the latest file of a hosts source. If the source is on and the entries changed, the block in the system hosts file is rewritten right away (administrator rights required). Level: changes the system.
+
+- `provider` — source id from `hosts overview`
+
+```
+chimera hosts source-check flowseal-hosts && chimera hosts source-update flowseal-hosts
+```
+
+#### `chimera hosts source-auto <provider> <on|off>`
+
+Automatic updates of a hosts source: once a day, download the latest file and apply the changes right away. Off by default, because hosts can point any domain to someone else's address. Level: changes the app.
+
+- `provider` — source id from `hosts overview`
+- `value` — bool
+
+```
+chimera hosts source-auto flowseal-hosts on
 ```
 
 #### `chimera hosts background [settings…]`
