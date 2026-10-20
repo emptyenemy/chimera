@@ -1666,7 +1666,8 @@ class Api:
         try:
             if self.winws.running and not is_admin():
                 raise ChimeraError("err.admin.winws")
-            return _ok(self.winws.set_engine(engine))
+            # список стратегий у движков свой — отдаём сразу, не дожидаясь тика хаба
+            return _ok({"strategies": self.winws.strategies(), **self.winws.set_engine(engine)})
         except Exception as e:
             return _err(e)
 

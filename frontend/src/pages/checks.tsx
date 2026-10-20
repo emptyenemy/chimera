@@ -42,6 +42,10 @@ import {
   suggestionText,
   inRegistry,
   ipInRegistry,
+  complaintsOf,
+  complaintsWithoutRegistry,
+  sparkBars,
+  dayLabel,
   verdict,
   isProblem,
   cloudflareProblems,
@@ -91,6 +95,55 @@ function RegistryCell({ rkn, down }: { rkn: RknResult | null; down: boolean }) {
   return <span className="text-muted-foreground">{t("checks.reg.none")}</span>
 }
 
+// Жалобы пользователей cheburcheck за период: число, спарклайн по дням и разбивка в подсказке.
+// Жалобы при «в реестре нет» — признак свежей блокировки по DPI, такое подсвечиваем.
+function Complaints({ rkn, site }: { rkn: RknResult | null; site: string }) {
+  const c = complaintsOf(rkn)
+  if (!c) return null
+  const dpi = complaintsWithoutRegistry(rkn)
+  const bars = sparkBars(c.days, 56, 14)
+  return (
+    <div className="mt-0.5 flex flex-col gap-0.5 pl-4 text-xs" data-testid={`checks-complaints-${site}`} data-dpi={dpi ? "true" : undefined}>
+      <Tooltip>
+        <TooltipTrigger render={<span className="flex w-fit items-center gap-1.5 text-muted-foreground" tabIndex={0} />}>
+          <svg
+            width="56"
+            height="14"
+            viewBox="0 0 56 14"
+            className="shrink-0 fill-current"
+            role="img"
+            aria-label={t("checks.compl.byDay")}
+            data-testid={`checks-complaints-chart-${site}`}
+          >
+            {bars.map((b, i) => (
+              <rect key={i} x={b.x} y={b.y} width={b.width} height={b.height} rx="0.5" />
+            ))}
+          </svg>
+          <span data-testid={`checks-complaints-total-${site}`}>
+            {t("checks.compl.total", { days: fmtNum(c.days.length), n: fmtNum(c.total) })}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>
+          <div className="flex flex-col gap-0.5" data-testid={`checks-complaints-days-${site}`}>
+            <span>{t("checks.compl.byDay")}</span>
+            {c.days.map((d) => (
+              <span key={d.date} className="flex justify-between gap-4 tabular-nums">
+                <span>{dayLabel(d.date)}</span>
+                <span>{fmtNum(d.count)}</span>
+              </span>
+            ))}
+          </div>
+        </TooltipContent>
+      </Tooltip>
+      {dpi && (
+        <span className="text-warning" data-testid={`checks-complaints-dpi-${site}`}>
+          {t("checks.compl.dpi")}
+        </span>
+      )}
+    </div>
+  )
+}
+
 const SiteRow = memo(function SiteRow({ site, row, down }: { site: string; row: Row; down: boolean }) {
   const v = verdict(row.rkn, row.reach)
   const reach = row.reach
@@ -113,6 +166,7 @@ const SiteRow = memo(function SiteRow({ site, row, down }: { site: string; row: 
           {v.label}
         </div>
         {v.note && <div className="mt-0.5 pl-4 text-xs text-muted-foreground">{v.note}</div>}
+        <Complaints rkn={row.rkn} site={site} />
       </TableCell>
       <TableCell className="align-top">
         <RegistryCell rkn={row.rkn} down={down} />

@@ -15,6 +15,7 @@ import {
   PencilIcon,
   PlusIcon,
   RadarIcon,
+  RouteIcon,
   SearchIcon,
   ServerIcon,
   ShieldIcon,
@@ -22,6 +23,8 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
+import { DirectLists } from "@/components/app/direct-lists"
+import { Fold } from "@/components/app/fold"
 import { Page } from "@/components/app/page"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
@@ -717,6 +720,9 @@ export function ListsPage() {
           )}
         </div>
       </div>
+      <Fold icon={RouteIcon} title={t("direct.title")} testId="lists-direct">
+        <DirectLists prefix="lists-direct" />
+      </Fold>
       {recording && (
         <RecordDialog
           lists={lists ?? []}

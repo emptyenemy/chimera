@@ -54,3 +54,19 @@ test("an older overview cannot restore a provider removed by a newer refresh", a
   await first
   assert.deepEqual(store.get(OVERVIEW_KEY).providers, [])
 })
+
+test("source freshness follows the last check and a command reply replaces only its own row", async () => {
+  const { store, OVERVIEW_KEY, freshness, replaceProvider } = await setup()
+  const check = (patch) => ({ fresh: true, added: 0, removed: 0, count: 5, checked_at: 1, ...patch })
+  assert.equal(freshness({ id: "a", source: { check: null, copy: "fresh" } }), "unknown")
+  assert.equal(freshness({ id: "a" }), "unknown")
+  assert.equal(freshness({ id: "a", source: { check: check({}), copy: "fresh" } }), "fresh")
+  assert.equal(freshness({ id: "a", source: { check: check({ fresh: false, added: 2 }), copy: "fresh" } }), "changed")
+  assert.equal(freshness({ id: "a", source: { check: check({ fresh: true, removed: 1 }), copy: "fresh" } }), "changed")
+  store.set(OVERVIEW_KEY, { providers: [{ id: "a", name: "A", auto: false }, { id: "b", name: "B", auto: false }], lists: [] })
+  replaceProvider({ id: "b", name: "B", auto: true, source: { check: check({}), copy: "fresh" } })
+  const [a, b] = store.get(OVERVIEW_KEY).providers
+  assert.equal(a.auto, false)
+  assert.equal(b.auto, true)
+  assert.equal(freshness(b), "fresh")
+})

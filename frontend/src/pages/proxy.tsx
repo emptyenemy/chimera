@@ -19,6 +19,8 @@ import {
   type LucideIcon,
 } from "lucide-react"
 
+import { DirectLists } from "@/components/app/direct-lists"
+import { ListChecks } from "@/components/app/list-checks"
 import { LogView } from "@/components/app/log-view"
 import { Page } from "@/components/app/page"
 import { StatusDot } from "@/components/app/status-dot"
@@ -27,10 +29,9 @@ import { Alert, AlertDescription } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Checkbox } from "@/components/ui/checkbox"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
@@ -519,36 +520,6 @@ function AppsCard({ st }: { st: ProxyView }) {
 
 // --- списки для маршрутизации через прокси --------------------------------------
 
-function ListChecks({ all, selected, prefix, legend, onToggle }: {
-  all: string[]
-  selected: string[]
-  prefix: string
-  legend: string
-  onToggle: (name: string, on: boolean) => void
-}) {
-  const sel = new Set(selected)
-  return (
-    <FieldSet>
-      <FieldLegend className="sr-only">{legend}</FieldLegend>
-      <FieldGroup className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-x-4 gap-y-3">
-        {all.map((name) => (
-          <Field key={name} orientation="horizontal">
-            <Checkbox
-              id={`${prefix}-${name}`}
-              data-testid={`${prefix}-${name}`}
-              checked={sel.has(name)}
-              onCheckedChange={(on) => onToggle(name, on)}
-            />
-            <FieldLabel htmlFor={`${prefix}-${name}`} className="font-normal">
-              {name}
-            </FieldLabel>
-          </Field>
-        ))}
-      </FieldGroup>
-    </FieldSet>
-  )
-}
-
 function ListsCard({ st }: { st: ProxyView }) {
   const all = st.all_lists ?? []
 
@@ -588,33 +559,16 @@ function ListsCard({ st }: { st: ProxyView }) {
 
 // --- «всегда напрямую»: банки и госсервисы мимо туннеля --------------------------
 
-function saveDirect(name: string, on: boolean) {
-  const change = (value: unknown) => {
-    const lists = ((value as ProxyView | undefined)?.direct_lists ?? []).filter(n => n !== name)
-    return { direct_lists: on ? [...lists, name] : lists }
-  }
-  return optimistic("proxy", change, () => api("proxy_set_direct_lists", change(store.confirmed("proxy")).direct_lists), {
-    errorTitle: t("proxy.direct.failed"),
-  }).catch(() => {})
-}
-
 function DirectCard({ st }: { st: ProxyView }) {
-  const all = st.all_lists ?? []
-  if (!all.length) return null
+  if (!(st.all_lists ?? []).length) return null
   return (
     <Card size="sm" data-testid="proxy-direct">
       <CardHeader>
-        <CardTitle>{t("proxy.direct.title")}</CardTitle>
+        <CardTitle>{t("direct.title")}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <FieldDescription>{t("proxy.direct.desc")}</FieldDescription>
-        <ListChecks
-          all={all}
-          selected={st.direct_lists ?? []}
-          prefix="proxy-direct"
-          legend={t("proxy.direct.title")}
-          onToggle={(name, on) => void saveDirect(name, on)}
-        />
+        <DirectLists prefix="proxy-direct" />
+        <FieldDescription>{t("proxy.direct.shared")}</FieldDescription>
       </CardContent>
     </Card>
   )

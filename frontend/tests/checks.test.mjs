@@ -220,3 +220,30 @@ test("sites behind Cloudflare that fail are found by our networks or by the regi
   assert.equal(page.refusedByRegion(results.get("patreon.com")), true)
 })
 
+
+test("complaints are shown only with a positive total, and without a registry entry they point to DPI", async () => {
+  const { page } = await setup()
+  const days = [{ date: "2026-10-19", count: 1 }, { date: "2026-10-20", count: 4 }]
+  const free = { status: "free", blocked: false, complaints: { total: 5, days } }
+  assert.equal(page.complaintsOf(free).total, 5)
+  assert.equal(page.complaintsOf({ status: "free", blocked: false, complaints: null }), null)
+  assert.equal(page.complaintsOf({ status: "free", blocked: false, complaints: { total: 0, days } }), null)
+  assert.equal(page.complaintsOf(null), null)
+  assert.equal(page.complaintsWithoutRegistry(free), true)
+  assert.equal(page.complaintsWithoutRegistry({ ...free, blocked: true, rkn_domain: "x.test" }), false)
+  assert.equal(page.complaintsWithoutRegistry({ status: "free", blocked: false, complaints: null }), false)
+  assert.equal(page.complaintsWithoutRegistry({ status: "rate", blocked: null, complaints: { total: 5, days } }), false)
+})
+
+test("the complaints chart scales bars to the busiest day and labels dates", async () => {
+  const { page } = await setup()
+  const bars = page.sparkBars([{ count: 0 }, { count: 2 }, { count: 4 }], 20, 10, 1)
+  assert.equal(bars.length, 3)
+  assert.equal(bars[2].height, 10)
+  assert.equal(bars[1].height, 5)
+  assert.equal(bars[0].height, 1)
+  assert.ok(bars.every(b => b.y + b.height === 10 && b.x >= 0 && b.x + b.width <= 20.0001))
+  assert.deepEqual(page.sparkBars([], 20, 10), [])
+  assert.equal(page.dayLabel("2026-10-20"), "20.10")
+  assert.equal(page.dayLabel("today"), "today")
+})

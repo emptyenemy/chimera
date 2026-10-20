@@ -11,6 +11,12 @@ import { notify } from "@/lib/notify"
 
 // --- данные --------------------------------------------------------------------
 
+/** Жалобы пользователей cheburcheck на недоступность сайта по дням (обычно две недели). */
+export interface Complaints {
+  total: number
+  days: { date: string; count: number }[]
+}
+
 export interface RknResult {
   _request_id?: string
   target?: string
@@ -19,6 +25,7 @@ export interface RknResult {
   rkn_domain?: boolean | string | null
   subnets?: string[]
   cdn?: string[]
+  complaints?: Complaints | null
 }
 
 export interface ReachResult {
@@ -189,6 +196,40 @@ export const suggestionText = (it: Suggestion) => (it.kind === "list" ? it.name 
 // блокируют, второе — он может открываться и сам по себе.
 export const inRegistry = (r: RknResult | null) => r?.blocked === true && !!r.rkn_domain
 export const ipInRegistry = (r: RknResult | null) => r?.blocked === true && !r.rkn_domain
+
+/** Жалобы, если они есть: пустой период и ответ без жалоб — как будто их нет. */
+export function complaintsOf(rkn: RknResult | null): Complaints | null {
+  const c = rkn?.complaints
+  return c && c.total > 0 && c.days?.length ? c : null
+}
+
+/** Жалобы есть, а в реестре сайта нет: так выглядит свежая блокировка по DPI. */
+export const complaintsWithoutRegistry = (rkn: RknResult | null) =>
+  complaintsOf(rkn) !== null && rkn?.blocked === false
+
+export interface Bar {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** Столбики спарклайна: высота пропорциональна числу жалоб за день, день без жалоб — тонкая риска. */
+export function sparkBars(days: { count: number }[], width: number, height: number, gap = 1): Bar[] {
+  if (!days.length) return []
+  const peak = Math.max(1, ...days.map((d) => d.count))
+  const barWidth = Math.max(1, (width - gap * (days.length - 1)) / days.length)
+  return days.map((d, i) => {
+    const h = d.count > 0 ? Math.max(2, (d.count / peak) * height) : 1
+    return { x: i * (barWidth + gap), y: height - h, width: barWidth, height: h }
+  })
+}
+
+/** «2026-10-20» -> «20.10»; незнакомый вид даты остаётся как есть. */
+export function dayLabel(date: string): string {
+  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(date)
+  return m ? `${m[2]}.${m[1]}` : date
+}
 
 export type Tone = "success" | "danger" | "warning" | "muted"
 

@@ -7,14 +7,20 @@ import { useEffect, useState, type ComponentProps } from "react"
 import {
   ArrowRightIcon,
   CircleAlertIcon,
+  CopyIcon,
+  CpuIcon,
+  FileInputIcon,
   ListChecksIcon,
   ListIcon,
+  PencilIcon,
+  PlusIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   SearchIcon,
   ShieldIcon,
   SlidersHorizontalIcon,
   TerminalIcon,
+  Trash2Icon,
 } from "lucide-react"
 import { cn } from "cn"
 
@@ -24,6 +30,7 @@ import { LogView } from "@/components/app/log-view"
 import { Page } from "@/components/app/page"
 import { StatusDot } from "@/components/app/status-dot"
 import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -49,27 +56,10 @@ import { setTransport } from "@/pages/lists-data"
 import type { AppInfo } from "@/lib/types"
 import { commitRange, discardRange, editRange, flushRanges, resetRanges, reportFilterApply as reportApply, GAME_RANGE_DEFAULT, RANGE_DRAFTS_KEY, RANGE_RESET_KEY } from "@/pages/strategy-filters"
 import type { FiltersState, GameMode, IpsetMode, Proto, RangeDrafts } from "@/pages/strategy-filters"
+import { ENGINES, deleteStrategy, isRunnable, selectedStrategy, type Engine, type Strategy, type WinwsFull } from "@/pages/strategies-data"
+import { StrategyEditor, type EditorInit } from "@/pages/strategy-editor"
 
 // --- данные --------------------------------------------------------------------
-
-interface Strategy {
-  id: string
-  name?: string
-  desc?: string
-}
-
-interface WinwsFull {
-  running?: boolean
-  external?: boolean
-  current?: string | null
-  last_strategy?: string | null
-  autostart?: boolean
-  lists?: string[]
-  all_lists?: string[]
-  windivert?: string | null
-  strategies?: Strategy[]
-  error?: string
-}
 
 const CUSTOM_FAKE = "__custom__" // псевдо-пункт «свой файл»: блоб в слоте подложили руками
 
@@ -166,30 +156,118 @@ function StatusCard({
   )
 }
 
+// --- движок ---------------------------------------------------------------------------------
+
+function EngineCard({ st }: { st: WinwsFull | undefined }) {
+  const [switching, setSwitching] = useState(false)
+  if (!st)
+    return (
+      <Card size="sm">
+        <CardContent>
+          <Skeleton className="h-8 w-1/2" />
+        </CardContent>
+      </Card>
+    )
+  const engine: Engine = st.engine ?? "zapret2"
+  const installed = st.engines?.[engine]
+
+  const change = async (next: Engine) => {
+    if (switching || next === engine) return
+    setSwitching(true)
+    try {
+      const r = await optimistic("winws", { engine: next }, () => api<{ stopped?: boolean }>("winws_set_engine", next),
+        { errorTitle: t("strat.engine.failed") })
+      if (r?.stopped) notify.warning(t("strat.engine.doneStopped", { engine: next }))
+      else notify.success(t("strat.engine.done", { engine: next }))
+    } catch {
+      /* тост уже показан optimistic() */
+    } finally {
+      setSwitching(false)
+    }
+  }
+
+  return (
+    <Card size="sm" data-testid="strat-engine" data-engine={engine}>
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+        <CardTitle className="flex items-center gap-2">
+          <CpuIcon className="size-4" />
+          {t("strat.engine.title")}
+        </CardTitle>
+        <CardAction>
+          <ToggleGroup
+            variant="outline"
+            size="sm"
+            aria-label={t("strat.engine.title")}
+            value={[engine]}
+            disabled={switching}
+            onValueChange={(v) => v[0] && void change(v[0] as Engine)}
+          >
+            {ENGINES.map((e) => (
+              <Segment key={e} value={e} data-testid={`strat-engine-${e}`}>
+                {e}
+              </Segment>
+            ))}
+          </ToggleGroup>
+        </CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-1.5">
+        <FieldDescription>{t("strat.engine.desc")}</FieldDescription>
+        <FieldDescription data-testid="strat-engine-note" data-installed={installed ? "true" : "false"}>
+          {t(installed ? "strat.engine.installed" : "strat.engine.willDownload", { engine })}
+        </FieldDescription>
+      </CardContent>
+    </Card>
+  )
+}
+
 // --- список стратегий -----------------------------------------------------------------------
 
 // Плитка стратегии: только имя; что внутри (fake/split/…) — во всплывающей подсказке,
-// пользователю это нужно разве что для сравнения, а не каждый раз перед глазами
+// пользователю это нужно разве что для сравнения, а не каждый раз перед глазами.
+// Свои помечены «своя» и форматом; стратегия winws2 на zapret1 неактивна.
 function StrategyTile({ s, running, selected, onPick }: { s: Strategy; running: boolean; selected: boolean; onPick: (id: string) => void }) {
+  const runnable = isRunnable(s)
   const button = (
     <Button
       variant={selected ? "secondary" : "outline"}
       aria-pressed={selected}
+      disabled={!runnable}
       data-testid={`strat-tile-${s.id}`}
       data-running={running ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
-      className={cn("h-10 justify-start", running && "ring-1 ring-primary/60", selected && "ring-1 ring-foreground/40")}
+      data-custom={s.custom ? "true" : undefined}
+      data-format={s.custom ? s.format : undefined}
+      data-runnable={runnable ? undefined : "false"}
+      className={cn("h-10 w-full justify-start", running && "ring-1 ring-primary/60", selected && "ring-1 ring-foreground/40")}
       onClick={() => onPick(s.id)}
     >
       {running && <StatusDot tone="on" />}
       <span className="truncate">{s.name || s.id}</span>
+      {s.custom && (
+        <span className="ml-auto flex shrink-0 gap-1">
+          <Badge variant="secondary" data-testid={`strat-badge-custom-${s.id}`}>
+            {t("strat.badge.custom")}
+          </Badge>
+          <Badge variant="outline" data-testid={`strat-badge-format-${s.id}`}>
+            {s.format}
+          </Badge>
+        </span>
+      )}
     </Button>
   )
-  if (!s.desc) return button
+  const tip = !runnable ? t("strat.tile.notRunnable") : s.desc
+  if (!runnable)
+    return (
+      <Tooltip>
+        <TooltipTrigger render={<span className="block" tabIndex={0} />}>{button}</TooltipTrigger>
+        <TooltipContent className="max-w-sm">{tip}</TooltipContent>
+      </Tooltip>
+    )
+  if (!tip) return button
   return (
     <Tooltip>
       <TooltipTrigger render={button} />
-      <TooltipContent className="max-w-sm">{s.desc}</TooltipContent>
+      <TooltipContent className="max-w-sm">{tip}</TooltipContent>
     </Tooltip>
   )
 }
@@ -200,16 +278,21 @@ function StrategyList({
   search,
   onSearch,
   onPick,
+  onEditor,
+  onDelete,
 }: {
   st: WinwsFull | undefined
   selected: string | null
   search: string
   onSearch: (v: string) => void
   onPick: (id: string) => void
+  onEditor: (init: EditorInit) => void
+  onDelete: (s: Strategy) => void
 }) {
   const q = search.trim().toLowerCase()
   const all = st?.strategies ?? []
   const list = q ? all.filter((s) => (s.name || s.id).toLowerCase().includes(q) || (s.desc || "").toLowerCase().includes(q)) : all
+  const current = all.find((s) => s.id === selected)
   return (
     <Card>
       <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
@@ -233,7 +316,41 @@ function StrategyList({
           </InputGroup>
         </CardAction>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-3">
+        {st && (
+          <div className="flex flex-wrap gap-2" data-testid="strat-custom-bar">
+            <Button variant="outline" size="sm" data-testid="strat-new" onClick={() => onEditor({ kind: "new" })}>
+              <PlusIcon data-icon="inline-start" />
+              {t("strat.custom.new")}
+            </Button>
+            <Button variant="outline" size="sm" data-testid="strat-import" onClick={() => onEditor({ kind: "import" })}>
+              <FileInputIcon data-icon="inline-start" />
+              {t("strat.custom.import")}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="strat-copy"
+              disabled={!current}
+              onClick={() => current && onEditor({ kind: "copy", id: current.id })}
+            >
+              <CopyIcon data-icon="inline-start" />
+              {t("strat.custom.copy")}
+            </Button>
+            {current?.custom && (
+              <>
+                <Button variant="outline" size="sm" data-testid="strat-edit-open" onClick={() => onEditor({ kind: "edit", id: current.id })}>
+                  <PencilIcon data-icon="inline-start" />
+                  {t("strat.custom.edit")}
+                </Button>
+                <Button variant="outline" size="sm" data-testid="strat-delete" onClick={() => onDelete(current)}>
+                  <Trash2Icon data-icon="inline-start" />
+                  {t("strat.del.button")}
+                </Button>
+              </>
+            )}
+          </div>
+        )}
         {!st ? (
           <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2">
             {Array.from({ length: 6 }, (_, i) => (
@@ -261,7 +378,7 @@ function StrategyList({
             </EmptyHeader>
           </Empty>
         ) : (
-          <div data-testid="strat-grid" className="grid max-h-80 grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2 overflow-y-auto p-0.5">
+          <div data-testid="strat-grid" className="grid max-h-80 grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-2 overflow-y-auto p-0.5">
             {list.map((s) => (
               <StrategyTile key={s.id} s={s} running={s.id === st.current} selected={s.id === selected} onPick={onPick} />
             ))}
@@ -534,9 +651,11 @@ export function StrategiesPage() {
   const [picked, setPicked] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [busy, setBusy] = useState<"toggle" | "switch" | null>(null)
+  const [editor, setEditor] = useState<EditorInit | null>(null)
+  const engine = st?.engine ?? "zapret2"
 
   // запущенная стратегия важнее выбора; пока стоим — выбранная, потом последняя, потом первая
-  const selected = st ? st.current || picked || st.last_strategy || st.strategies?.[0]?.id || null : null
+  const selected = selectedStrategy(st, picked)
 
   const toggle = async () => {
     if (busy || !st) return
@@ -544,12 +663,12 @@ export function StrategiesPage() {
     setBusy("toggle")
     try {
       if (st.running || lingers) {
-        await optimistic("winws", { running: false, current: null }, () => api("winws_stop"), { errorTitle: t("strat.stop.failed") })
-        notify.success(t(lingers ? "strat.stop.driver" : "strat.stop.done"))
+        await optimistic("winws", { running: false, current: null }, () => api("winws_stop"), { errorTitle: t("strat.stop.failed", { engine }) })
+        notify.success(lingers ? t("strat.stop.driver") : t("strat.stop.done", { engine }))
       } else {
         if (!selected) return
-        await optimistic("winws", { running: true, current: selected }, () => api("winws_start", selected), { errorTitle: t("strat.start.failed") })
-        notify.success(t("strat.start.done"))
+        await optimistic("winws", { running: true, current: selected }, () => api("winws_start", selected), { errorTitle: t("strat.start.failed", { engine }) })
+        notify.success(t("strat.start.done", { engine }))
       }
     } catch {
       /* тост уже показан optimistic() */
@@ -560,6 +679,7 @@ export function StrategiesPage() {
 
   const pick = async (id: string) => {
     if (busy || !st) return
+    if (!isRunnable(st.strategies?.find((s) => s.id === id))) return
     setPicked(id)
     if (st.running && id !== st.current) {
       setBusy("switch")
@@ -574,11 +694,33 @@ export function StrategiesPage() {
     }
   }
 
+  const removeStrategy = async (s: Strategy) => {
+    if (await deleteStrategy(s.id, s.name || s.id)) setPicked((p) => (p === s.id ? null : p))
+  }
+
   return (
     <Page id="strategies" title={t("nav.strategies")}>
       <StatusCard st={st} selected={selected} busy={busy === "toggle"} onToggle={() => void toggle()} />
-      <StrategyList st={st} selected={selected} search={search} onSearch={setSearch} onPick={(id) => void pick(id)} />
+      <EngineCard st={st} />
+      <StrategyList
+        st={st}
+        selected={selected}
+        search={search}
+        onSearch={setSearch}
+        onPick={(id) => void pick(id)}
+        onEditor={setEditor}
+        onDelete={(s) => void removeStrategy(s)}
+      />
       <ListsCard st={st} />
+      {editor && (
+        <StrategyEditor
+          init={editor}
+          engine={st?.engine}
+          onClose={() => setEditor(null)}
+          onSaved={(id) => setPicked(id)}
+          onDeleted={(id) => setPicked((p) => (p === id ? null : p))}
+        />
+      )}
       <Fold icon={SlidersHorizontalIcon} title={t("strat.advanced")} testId="strat-advanced">
         <FiltersBlock f={filters} />
       </Fold>

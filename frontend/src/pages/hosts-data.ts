@@ -10,6 +10,23 @@ import { optimistic, store } from "@/lib/store"
 
 export const OVERVIEW_KEY = "hosts.overview"
 
+/** Итог сверки источника с файлом по его ссылке (метки времени — unix-секунды). */
+export interface SourceCheck {
+  fresh: boolean
+  added: number
+  removed: number
+  count: number
+  checked_at: number
+}
+
+/** Состояние источника hosts: чем он сверялся и откуда действующая копия. */
+export interface SourceInfo {
+  check: SourceCheck | null
+  updated_at?: number | null
+  /** fresh — скачана по ссылке; shipped — та, что приехала с программой. */
+  copy: "fresh" | "shipped"
+}
+
 export interface Provider {
   id: string
   name: string
@@ -20,6 +37,16 @@ export interface Provider {
   reason?: string
   servers?: string[]
   doh?: string
+  /** Только у static («источник по ссылке»): адрес файла, автообновление и итоги сверок. */
+  url?: string
+  auto?: boolean
+  source?: SourceInfo
+}
+
+/** Ответ hosts_source_update: источник и что с ним сделали. */
+export interface SourceUpdate extends Provider {
+  changed: boolean
+  applied: boolean
 }
 
 export interface HostList {
@@ -68,6 +95,41 @@ export interface Ping {
 
 export const isDns = (p: Provider) => p.type !== "static"
 export const isUnavailable = (p: Provider) => p.type === "static" && p.available === false
+
+export type Freshness = "unknown" | "fresh" | "changed"
+
+/** Актуальность источника по последней сверке: не проверялся / совпадает / изменился. */
+export function freshness(p: Provider): Freshness {
+  const check = p.source?.check
+  if (!check) return "unknown"
+  return check.fresh && !check.added && !check.removed ? "fresh" : "changed"
+}
+
+/** Ответ команды источника заменяет его строку в кэше обзора, не трогая остальное. */
+export function replaceProvider(next: Provider): void {
+  const overview = store.get<Overview>(OVERVIEW_KEY)
+  if (!overview) return
+  store.set(OVERVIEW_KEY, { ...overview, providers: overview.providers.map((p) => (p.id === next.id ? { ...p, ...next } : p)) })
+}
+
+// метки времени бэкенда — unix-секунды (time.time())
+export function fmtDuration(sec: number): string {
+  sec = Math.max(0, Math.floor(sec || 0))
+  const d = Math.floor(sec / 86400)
+  const h = Math.floor((sec % 86400) / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  const s = sec % 60
+  if (d) return t("hosts.dur.dh", { d, h })
+  if (h) return t("hosts.dur.hm", { h, m })
+  if (m) return t("hosts.dur.ms", { m, s })
+  return t("hosts.dur.s", { s })
+}
+
+export function agoText(mark: number | null | undefined): string {
+  if (mark == null) return ""
+  const sec = Math.max(0, Math.round(Date.now() / 1000 - mark))
+  return sec < 30 ? t("hosts.ago.now") : t("hosts.ago", { time: fmtDuration(sec) })
+}
 
 let overviewGeneration = 0
 export async function loadOverview(): Promise<void> {

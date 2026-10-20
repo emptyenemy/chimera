@@ -83,12 +83,12 @@ const MODULE_KEYS: Record<string, string> = {
   hosts: "lists.module.hosts",
 }
 
+/** Название модуля для сообщений о применении. */
+export const moduleLabel = (module: string): string => (MODULE_KEYS[module] ? t(MODULE_KEYS[module]) : module)
+
 /** Список сохранён и применяется сам; если какой-то модуль не смог — говорим, какой. */
 export function applyErrors(info: SaveInfo | null | undefined, titleKey: string): void {
-  for (const err of info?.apply_errors ?? []) {
-    const module = MODULE_KEYS[err.module] ? t(MODULE_KEYS[err.module]) : err.module
-    notify.error(t(titleKey, { module }), err.error)
-  }
+  for (const err of info?.apply_errors ?? []) notify.error(t(titleKey, { module: moduleLabel(err.module) }), err.error)
 }
 
 // Сохранения в полёте по именам: чтение списка ждёт, пока уйдёт последняя правка.

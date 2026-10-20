@@ -441,7 +441,7 @@ def test_running_custom_zapret2_strategy_is_stopped_when_switching_to_zapret1(en
 
     state = env.m.set_engine("zapret1")
 
-    assert spy == [("stop",)] and state["engine"] == "zapret1"
+    assert spy == [("stop",)] and state["engine"] == "zapret1" and state["stopped"] is True
     assert json.loads(env.state.read_text(encoding="utf-8"))["engine"] == "zapret1"
 
 
@@ -786,7 +786,11 @@ def api(env, monkeypatch):
 
 def test_api_set_engine_switches_and_reports_state(api, env):
     result = api.winws_set_engine("zapret1")
-    assert result == {"ok": True, "data": {"engine": "zapret1", "current": None, "last_strategy": None}}
+    assert result["ok"] is True
+    data = result["data"]
+    assert data["engine"] == "zapret1" and data["stopped"] is False
+    # список стратегий нового движка приходит сразу, без ожидания хаба
+    assert data["strategies"] == env.m.strategies()
     assert env.m.engine == "zapret1"
 
 

@@ -103,6 +103,9 @@ jobs:
       - name: Компоненты — живой интерфейс
         run: python tools/smoke_components.py
 
+      - name: Движок, свои стратегии, источники hosts, жалобы — живой интерфейс
+        run: python tools/smoke_features.py
+
       - name: WebView2 Runtime для проверки исходников
         run: ./tools/ensure_webview_runtime.ps1
 

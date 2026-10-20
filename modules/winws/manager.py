@@ -318,13 +318,16 @@ class WinwsManager:
             return self.state()
         sid = self._current if self._ours_alive else None
         self._save({**self.config, "engine": engine})
+        stopped = False
         if sid:
             src = self._source(sid, engine)
             if src is not None and self._runnable(src["format"], engine):
                 self.start(sid)
             else:
                 self.stop()
-        return self.state()
+                stopped = True
+        # stopped — стратегия на новом движке не запускается, и winws остановлен
+        return {**self.state(), "stopped": stopped}
 
     # --- источники стратегий ---------------------------------------------------
 

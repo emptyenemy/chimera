@@ -39,10 +39,12 @@ import { t } from "@/lib/i18n"
 import { optimistic, useStore } from "@/lib/store"
 import type { AppInfo } from "@/lib/types"
 import { AdvancedCard } from "@/pages/hosts-advanced"
+import { AddSourceButton, AddSourceDialog, FreshBadge, SourcePanel } from "@/pages/hosts-sources"
 import {
   OVERVIEW_KEY,
   isDns,
   isUnavailable,
+  agoText,
   loadOverview,
   saveAssignments,
   toneClass,
@@ -53,25 +55,6 @@ import {
   type Provider,
 } from "@/pages/hosts-data"
 
-
-// метки времени бэкенда — unix-секунды (time.time())
-function fmtDuration(sec: number): string {
-  sec = Math.max(0, Math.floor(sec || 0))
-  const d = Math.floor(sec / 86400)
-  const h = Math.floor((sec % 86400) / 3600)
-  const m = Math.floor((sec % 3600) / 60)
-  const s = sec % 60
-  if (d) return t("hosts.dur.dh", { d, h })
-  if (h) return t("hosts.dur.hm", { h, m })
-  if (m) return t("hosts.dur.ms", { m, s })
-  return t("hosts.dur.s", { s })
-}
-
-function agoText(mark: number | undefined): string {
-  if (mark == null) return ""
-  const sec = Math.max(0, Math.round(Date.now() / 1000 - mark))
-  return sec < 30 ? t("hosts.ago.now") : t("hosts.ago", { time: fmtDuration(sec) })
-}
 
 const dnsAssigned = (a: Assignments, pid: string): string[] => {
   const v = a[pid]
@@ -244,7 +227,7 @@ function ProviderRow({
 
   let desc: string
   if (unavailable) desc = p.reason ?? ""
-  else if (stat) desc = t("hosts.provider.builtin")
+  else if (stat) desc = p.builtin || !p.url ? t("hosts.provider.builtin") : p.url
   else desc = p.servers?.length ? p.servers.join(" · ") : p.doh || "—"
 
   return (
@@ -276,13 +259,14 @@ function ProviderRow({
         <ItemTitle>
           {p.name}
           {boundCount > 0 && <Badge variant="secondary">{stat ? t("hosts.provider.on") : boundCount}</Badge>}
+          {stat && !unavailable && <FreshBadge p={p} />}
           {pct !== null && (
             <Badge variant="outline" className={toneClass(pct)}>
               {pct}%
             </Badge>
           )}
         </ItemTitle>
-        <ItemDescription className={cn(unavailable && "text-destructive")}>{desc}</ItemDescription>
+        <ItemDescription className={cn(unavailable && "text-destructive", stat && !p.builtin && "break-all")}>{desc}</ItemDescription>
       </ItemContent>
       <ItemActions>
         <div className="flex items-center gap-1.5 whitespace-nowrap">
@@ -299,12 +283,14 @@ function ProvidersCard({
   selected,
   pings,
   onSelect,
+  onAdd,
 }: {
   providers: Provider[] | undefined
   st: HostsView
   selected: string | null
   pings: Record<string, Ping>
   onSelect: (id: string) => void
+  onAdd: () => void
 }) {
   let body
   if (!providers) {
@@ -329,25 +315,33 @@ function ProvidersCard({
     )
   } else {
     body = (
-      <ItemGroup className="gap-2" role="radiogroup" aria-label={t("hosts.provider.title")} data-testid="hosts-providers">
-        {providers.map((p) => (
-          <ProviderRow
-            key={p.id}
-            p={p}
-            st={st}
-            selected={p.id === selected}
-            ping={pings[p.id]}
-            onSelect={() => onSelect(p.id)}
-          />
-        ))}
-      </ItemGroup>
+      <div className="flex flex-col gap-3">
+        <ItemGroup className="gap-2" role="radiogroup" aria-label={t("hosts.provider.title")} data-testid="hosts-providers">
+          {providers.map((p) => (
+            <ProviderRow
+              key={p.id}
+              p={p}
+              st={st}
+              selected={p.id === selected}
+              ping={pings[p.id]}
+              onSelect={() => onSelect(p.id)}
+            />
+          ))}
+        </ItemGroup>
+        {providers.some((p) => !isDns(p)) && (
+          <p className="text-xs text-muted-foreground" data-testid="hosts-sources-hint">
+            {t("hosts.src.hint")}
+          </p>
+        )}
+      </div>
     )
   }
   return (
     <Card size="sm" className="min-w-0" data-testid="hosts-providers-card">
       <CardHeader>
         <CardTitle>{t("hosts.provider.title")}</CardTitle>
-        <CardAction>
+        <CardAction className="flex flex-wrap justify-end gap-1">
+          <AddSourceButton onClick={onAdd} />
           <Button variant="ghost" size="sm" data-testid="hosts-manage" onClick={() => router.go("providers")}>
             <SlidersHorizontalIcon data-icon="inline-start" />
             {t("providers.manage")}
@@ -361,7 +355,17 @@ function ProvidersCard({
 
 // --- правая карточка: что разблокировать через выбранного провайдера ------------------------
 
-function SitesCard({ overview, st, provider }: { overview: Overview | undefined; st: HostsView; provider: Provider | undefined }) {
+function SitesCard({
+  overview,
+  st,
+  provider,
+  onSourceDeleted,
+}: {
+  overview: Overview | undefined
+  st: HostsView
+  provider: Provider | undefined
+  onSourceDeleted: () => void
+}) {
   if (provider && !isDns(provider)) {
     const on = !!st.assignments?.[provider.id]
     return (
@@ -369,7 +373,7 @@ function SitesCard({ overview, st, provider }: { overview: Overview | undefined;
         <CardHeader>
           <CardTitle>{provider.name}</CardTitle>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-col gap-4">
           <Field orientation="horizontal">
             <FieldLabel htmlFor="hosts-static-switch" className="font-normal">
               {t("hosts.static.apply", { name: provider.name })}
@@ -381,6 +385,7 @@ function SitesCard({ overview, st, provider }: { overview: Overview | undefined;
               onCheckedChange={(v) => void toggleStaticAssignment(provider.id, v)}
             />
           </Field>
+          <SourcePanel key={provider.id} provider={provider} onDeleted={onSourceDeleted} />
         </CardContent>
       </Card>
     )
@@ -460,6 +465,7 @@ export function HostsPage() {
   const st = useStore<HostsView>("hosts")
   const overview = useStore<Overview>(OVERVIEW_KEY)
   const [chosen, setChosen] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
   const [pings, setPings] = useState<Record<string, Ping>>({})
   const pinging = useRef(false)
   const providers = overview?.providers
@@ -521,10 +527,18 @@ export function HostsPage() {
       {st ? <StatusCard st={st} /> : <Skeleton className="h-14 w-full" data-testid="hosts-loading" />}
       <div className="@container">
         <div className="grid grid-cols-1 items-start gap-4 @2xl:grid-cols-2">
-          <ProvidersCard providers={providers} st={state} selected={selected} pings={pings} onSelect={setChosen} />
-          <SitesCard overview={overview} st={state} provider={provider} />
+          <ProvidersCard
+            providers={providers}
+            st={state}
+            selected={selected}
+            pings={pings}
+            onSelect={setChosen}
+            onAdd={() => setAdding(true)}
+          />
+          <SitesCard overview={overview} st={state} provider={provider} onSourceDeleted={() => setChosen(null)} />
         </div>
       </div>
+      {adding && <AddSourceDialog onClose={() => setAdding(false)} onAdded={setChosen} />}
       <AdvancedCard st={state} providers={providers} />
     </Page>
   )
