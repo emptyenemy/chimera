@@ -34,8 +34,11 @@
 
 ## Быстрый старт
 
-1. Скачайте `Chimera-<версия>-win64.zip` со страницы [Releases](https://github.com/emptyenemy/chimera/releases/latest).
-2. Распакуйте архив и запустите `Chimera.exe`.
+1. Скачайте архив со страницы [Releases](https://github.com/emptyenemy/chimera/releases/latest):
+   - `Chimera-<версия>-win64.zip` — окно на своём Chromium, запускается на любой Windows 10/11;
+   - `Chimera-<версия>-win64-web.zip` — окно на системном WebView2, архив намного меньше;
+   - `Chimera-<версия>-win64-cli.zip` — самый маленький: команды и TUI без окна.
+2. Распакуйте архив и запустите `Chimera.exe`. В варианте CLI откроется TUI, модули работают в фоне.
 3. Нажмите «Настроить автоматически» на обзоре: Chimera проверит сервисы и сама подберёт способ обхода. Python и git не нужны, обновляется программа сама, по кнопке.
 
 ## Возможности
@@ -64,7 +67,7 @@
 
 ## Стек
 
-- **Python 3** + интерфейс на настоящем shadcn/ui (Base UI), React, TypeScript и Tailwind v4. Исходники — `frontend/`, сборка — `ui/web-next/` ([устройство фронта](docs/FRONTEND.md)). Node 22+ нужен для разработки и сборки, пользователю он не нужен. Три варианта программы: Qt (свой Chromium), WebView2 (системный Runtime, нативный трей) и Lite (служба/CLI/TUI, интерфейс через `--browser`). CLI есть во всех. Русский/английский и светлая/тёмная/системная тема переключаются в Настройках. [Сборки и обновления](docs/RELEASES.md).
+- **Python 3** + интерфейс на настоящем shadcn/ui (Base UI), React, TypeScript и Tailwind v4. Исходники — `frontend/`, сборка — `ui/web-next/` ([устройство фронта](docs/FRONTEND.md)). Node 22+ нужен для разработки и сборки, пользователю он не нужен. Три варианта программы: Qt (свой Chromium), Web (системный WebView2, без него — вкладка браузера) и CLI (команды и TUI, самый маленький). CLI есть во всех. Русский/английский и светлая/тёмная/системная тема переключаются в Настройках. [Сборки и обновления](docs/RELEASES.md).
 - Логика — в `modules/`, интерфейс (`ui/api.py`) — тонкий JS-мост. Внешние проекты подключены git-сабмодулями в `upstream/` и используются как есть.
 
 ```
@@ -119,7 +122,7 @@ npm run typecheck   # типы
 npm run build       # сборка в ui/web-next
 ```
 
-Проверка без окна программы — `python tools/ui_preview.py shot <папка>`. Подробности — [docs/FRONTEND.md](docs/FRONTEND.md). `build.bat qt|webview|lite` обязательно собирает интерфейс перед Nuitka.
+Проверка без окна программы — `python tools/ui_preview.py shot <папка>`. Подробности — [docs/FRONTEND.md](docs/FRONTEND.md). `build.bat qt|web` обязательно собирает интерфейс перед Nuitka, `build.bat cli` интерфейс не собирает.
 
 ### Командная строка
 

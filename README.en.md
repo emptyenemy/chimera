@@ -23,10 +23,10 @@
 ## Quick start
 
 1. Download an archive from [Releases](https://github.com/emptyenemy/chimera/releases/latest):
-   - `Chimera-<version>-win64.zip`: Qt, including its own Chromium engine;
-   - `Chimera-<version>-win64-webview.zip`: system WebView2, with a native Windows tray;
-   - `Chimera-<version>-win64-lite.zip`: service, CLI and TUI; use `--browser` for the web interface.
-2. Extract the archive and run `Chimera.exe`. For Lite, use commands from a terminal.
+   - `Chimera-<version>-win64.zip`: Qt, including its own Chromium engine; runs on any Windows 10/11;
+   - `Chimera-<version>-win64-web.zip`: system WebView2 with a native Windows tray, a much smaller archive; without WebView2 the interface opens in a browser tab;
+   - `Chimera-<version>-win64-cli.zip`: the smallest, with commands and the TUI and no window.
+2. Extract the archive and run `Chimera.exe`. The CLI edition opens the TUI; modules run in the background.
 3. Press “Set up automatically” on the overview: Chimera checks the services and picks a working method on its own. Python, git and Node are not required for the packaged application.
 
 Updates install only when requested in Settings. The updater keeps your build variant.
@@ -158,13 +158,13 @@ npm test
 npm run build
 cd ..
 build.bat qt
-build.bat webview
-build.bat lite
+build.bat web
+build.bat cli
 ```
 
-Each build includes CLI, Textual and the generated frontend. Output folders are `build/Chimera`, `build/Chimera-webview` and `build/Chimera-lite`.
+Each build includes CLI and Textual; qt and web also include the generated frontend. Output folders are `build/Chimera`, `build/Chimera-web` and `build/Chimera-cli`.
 
-Preview without opening the application: `python tools/ui_preview.py shot <folder>`. Validate a packaged build with `python tools/smoke_build.py <build-folder> --flavor qt|webview|lite`. Qt runs offscreen; the other variants use the HTTP bridge and headless Edge. `--full` changes system settings and is intended for disposable CI machines.
+Preview without opening the application: `python tools/ui_preview.py shot <folder>`. Validate a packaged build with `python tools/smoke_build.py <build-folder> --flavor qt|web|cli`. Qt runs offscreen; web uses the HTTP bridge and headless Edge; cli is checked with commands against the background host. `--full` changes system settings and is intended for disposable CI machines.
 
 After changing CLI commands, regenerate both references with `python tools/gen_cli_docs.py`. Agent behavior changes belong in `skills/chimera/SKILL.md`, its version and `CHANGELOG.md`.
 
@@ -174,7 +174,7 @@ After changing CLI commands, regenerate both references with `python tools/gen_c
 
 - **`ui`**: a Qt/WebView2 window or the browser bridge. Default for window builds.
 - **`tui`**: the Textual client of the running application/service. The simple menu is available with `chimera tui --simple`.
-- **`service`**: background process without a window or tray; default for Lite. It starts modules marked for autostart, exposes the command channel and watches domain lists.
+- **`service`**: background process without a window or tray. It starts modules marked for autostart, exposes the command channel and watches domain lists.
 
 ```powershell
 python main.py service install --dry-run

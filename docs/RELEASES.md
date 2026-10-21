@@ -76,8 +76,7 @@ DLL сканируются встроенным в Nuitka PE-анализато�
 могут попасть в standalone через необязательные импорты.
 
 Актуальный набор для локальной разработки и сборки: Python **3.13.16**, Nuitka
-**4.2.2** и Node **22.23.3**. Переносимый WebView2 закреплён на **154.0.4258.53**
-в `tools/fetch_webview.py` по официальному URL и SHA256. TypeScript 7 используется
+**4.2.2** и Node **22.23.3**. TypeScript 7 используется
 для сборки фронта; совместимость инструментов описана в [FRONTEND.md](FRONTEND.md).
 
 ```powershell
@@ -85,8 +84,8 @@ py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements-dev.txt
 python tools/fetch_bins.py
-.\build.bat lite
-.\build.bat webview
+.\build.bat cli
+.\build.bat web
 .\build.bat qt
 ```
 
@@ -95,19 +94,19 @@ python tools/fetch_bins.py
 переведённых названий; версия компонента сохраняется при переключении RU/EN.
 Программа читает также старые файлы с английскими и русскими названиями.
 
-- `Chimera.exe` — это и окно, и команда `chimera` (`modules/cli`): сборка `--windows-console-mode=attach` (вывод в консоль терминала, своего окна консоли нет) и без манифеста администратора: команды не спрашивают права на каждый вызов, а окно повышается само при старте (`main.py`, `auto_elevate`). Без аргументов в терминале exe печатает справку, двойной клик открывает окно; автозапуск и запуск после обновления зовут `--window` явно.
+- `Chimera.exe` — это и окно, и команда `chimera` (`modules/cli`): сборка `--windows-console-mode=attach` (вывод в консоль терминала, своего окна консоли нет) и без манифеста администратора: команды не спрашивают права на каждый вызов, а окно повышается само при старте (`main.py`, `auto_elevate`). Без аргументов в терминале exe печатает справку, двойной клик открывает окно (в варианте cli — TUI в своей консоли); автозапуск и запуск после обновления зовут `--window` явно.
 - Рядом с exe кладутся `skills/` и `AGENTS.md` (до `manifest.txt`, так что обновление их доставляет).
-- Nuitka standalone → `build\Chimera`, `build\Chimera-webview` или `build\Chimera-lite`, иконка — `assets/logo/chimera.ico`.
+- Nuitka standalone → `build\Chimera`, `build\Chimera-web` или `build\Chimera-cli`, иконка — `assets/logo/chimera.ico`.
 - winws2, sing-box и ядро tg-ws-proxy в сборку не входят: программа докачивает их сама (`modules/components.py`), сабмодули `upstream/` в exe тоже не попадают. Закреплённые версии и SHA256 — в `PINS` того же модуля; при обновлении апстрима меняются там (для tg-ws-proxy — ещё и указатель сабмодуля: по нему `tests/test_build_bat.py` проверяет, что все импорты ядра есть в `build.bat`).
 - Самообновление не удаляет файлы из папок компонентов, даже если старая сборка вписала их в `manifest.txt` (так 1.0.x возили sing-box) — иначе их пришлось бы качать заново.
 - Рядом с exe пишется `versions.json` — версии сабмодулей. В собранной программе git нет, и `chimera sources versions` берёт версии оттуда, а не показывает «—».
 - Последним шагом пишется `manifest.txt` — список всех файлов сборки. Самообновление считает своими только эти файлы: всё прочее в папке программы не трогает.
-- `build.bat [qt|webview|lite] --post-only` — только шаги после Nuitka (перенести `build\<вариант>\main.dist` в итоговую папку, скопировать бинарники, записать `versions.json` и `manifest.txt`) — чтобы проверить их без 20-минутной компиляции.
+- `build.bat [qt|web|cli] --post-only` — только шаги после Nuitka (перенести `build\<вариант>\main.dist` в итоговую папку, скопировать бинарники, записать `versions.json` и `manifest.txt`) — чтобы проверить их без 20-минутной компиляции.
 - `.bat` и `.cmd` хранятся с CRLF (`.gitattributes`): `cmd.exe` промахивается по `goto` в файлах с LF.
 
 ## Локальный выпуск (`tools/release_local.py`)
 
-Повторяет шаги `release.yml` на своей машине: версия во `modules/version.py` на время сборки (потом возвращается), `build.bat` для каждого варианта, `Chimera.exe --version`, `tools/smoke_build.py` без `--full`, zip, `tools/verify_archive.py` и `tools/verify_upgrade.py` с последнего опубликованного релиза. Архивы, `checksums.txt` и текст релиза — в `build/release-<версия>/`. Окно программы проверки не открывают: запуск двойным кликом (`tools/smoke_launch.py`) — с флагом `--window`. Системные проверки `--full` локально не запускаются: они меняют hosts, DNS и TUN.
+Повторяет шаги `release.yml` на своей машине: версия во `modules/version.py` на время сборки (потом возвращается), `build.bat` для каждого варианта, `Chimera.exe --version`, `tools/smoke_build.py` без `--full`, zip, `tools/verify_archive.py` и `tools/verify_upgrade.py` с последнего опубликованного релиза (Qt и переход старого WebView2 на web). Архив web выкладывается ещё и под именами `-webview` и `-lite`: сборки до 1.1.0 ищут архив по своему суффиксу (`LEGACY_SUFFIXES` в `modules/version.py`). Архивы, `checksums.txt` и текст релиза — в `build/release-<версия>/`. Окно программы проверки не открывают: запуск двойным кликом (`tools/smoke_launch.py`) — с флагом `--window`. Системные проверки `--full` локально не запускаются: они меняют hosts, DNS и TUN.
 
 Скрипт отказывается работать с незакоммиченными правками (exe должен совпадать с коммитом), а с `--publish` — и пока HEAD не в `origin/main`, или если тег версии уже стоит на другом коммите.
 
@@ -119,10 +118,10 @@ python tools/fetch_bins.py
 2. Python 3.13, `pip install -r requirements-dev.txt`;
 3. версия из тега → `modules/version.py`;
 4. `python tools/fetch_bins.py`;
-5. `build.bat qt|webview|lite` в трёх параллельных задачах (кэш Nuitka между сборками — `actions/cache`);
+5. `build.bat qt|web|cli` в трёх параллельных задачах (кэш Nuitka между сборками — `actions/cache`);
 6. дымовой тест сборки `tools/smoke_build.py` (см. ниже) — сломанная сборка в релиз не уходит;
-7. zip, проверка структуры, манифеста, CLI и интерфейса после распаковки; загрузка артефакта только после проверок. Имена — `Chimera-<версия>-win64[-webview|-lite].zip` через `shutil.make_archive`, внутри папка соответствующего варианта (`Chimera/`, `Chimera-webview/`, `Chimera-lite/`) (у `Compress-Archive` из Windows PowerShell 5.1 обратные слеши в именах записей);
-8. отдельная задача ждёт все три сборки, проверяет настоящее обновление архива 1.0.1 через `tools/verify_upgrade.py` с сохранением пользовательских файлов и резервной копией; затем вычисляет SHA256 и вызывает `gh release create` с тремя архивами; тег с дефисом — `--prerelease`.
+7. zip, проверка структуры, манифеста, CLI и интерфейса после распаковки; загрузка артефакта только после проверок. Имена — `Chimera-<версия>-win64[-web|-cli].zip` через `shutil.make_archive`, внутри папка соответствующего варианта (`Chimera/`, `Chimera-web/`, `Chimera-cli/`) (у `Compress-Archive` из Windows PowerShell 5.1 обратные слеши в именах записей);
+8. отдельная задача ждёт все три сборки, проверяет настоящее обновление архивов 1.0.4 (Qt и WebView2 → web) через `tools/verify_upgrade.py` с сохранением пользовательских файлов и резервной копией, кладёт копии web под старыми именами `-webview` и `-lite`; затем вычисляет SHA256 и вызывает `gh release create` с пятью архивами; тег с дефисом — `--prerelease`.
 
 `ci.yml` — на pull request и пуш в `main`, `windows-latest`, без сборки exe: фронт (typecheck, lint, тесты, сборка и лендинг), `ruff check .`, `pytest`, смоуки живого интерфейса в headless Edge и нативное оформление WebView2. Нужен, чтобы чужие PR проверялись до мержа. Пуш поверх идущей проверки отменяет её (`concurrency`): «cancelled» в списке запусков — это не сбой, итог даёт проверка последнего коммита.
 
@@ -199,39 +198,38 @@ python tools/fetch_bins.py
 ### Проверка именно ZIP
 
 ```powershell
-python tools/verify_archive.py Chimera-1.0.3-win64-lite.zip --flavor lite --version 1.0.3
+python tools/verify_archive.py Chimera-1.1.0-win64-cli.zip --flavor cli --version 1.1.0
 ```
 
 Проверяется распакованный архив в пути с кириллицей и пробелами: точное
-соответствие манифесту, необходимые бинарники, интерфейс, переводы и данные;
-затем версия exe, CLI, все страницы меню и операции модулей. WebView2 проходит
-как HTTP-проверку, так и проверку нативного окна. Версии компонентов проверяются
+соответствие манифесту, необходимые бинарники, интерфейс, переводы и данные,
+а также отсутствие лишнего: ни один архив не везёт WebView2, в cli нет интерфейса
+и движков окна. Затем версия exe, CLI, все страницы меню и операции модулей;
+у cli — фон без окна через команды и `chimera stop`. Web проходит как
+HTTP-проверку, так и проверку нативного окна. Версии компонентов проверяются
 на русском и английском. Этот сценарий входит в Release workflow.
 
 Перед проверкой функций `tools/smoke_launch.py` запускает exe через
 `ShellExecuteExW("open")`: без аргументов, консоли, настроек и каталога данных.
 Путь содержит кириллицу и пробелы. Проверяются видимое окно Windows, повторный
 двойной клик без второго окна, интерфейс, CLI и клавиатурное меню TUI.
-Для WebView проверяется путь процессов движка: строго `bin/webview2` из архива.
-Для Lite дополнительно проверяется отсутствие Edge/Chrome с переходом на этот
-движок. Тестовая переменная отсутствия браузера действует только с
-`CHIMERA_SMOKE=1`. Проверка остаётся обязательной независимо от headless-тестов.
-`--screenshot <путь.png>` сохраняет интерфейс настоящего видимого окна; для Lite
-рядом появляется `<имя>-fallback.png`.
+Для web, если в системе есть WebView2, окно обязано открыться на нём. Тестовая
+переменная отсутствия браузера действует только с `CHIMERA_SMOKE=1`. Проверка
+остаётся обязательной независимо от headless-тестов. `--screenshot <путь.png>`
+сохраняет интерфейс настоящего видимого окна. Для cli этой проверки нет: окна у
+него нет, двойной клик открывает TUI.
 
-Все варианты при двойном клике открывают окно, включая старые настройки
+Qt и web при двойном клике открывают окно, включая старые настройки
 `interface=service/tui`. Фоновый режим запускается явно: `service run`.
 На чистой установке UAC не запрашивается; кнопка «Права администратора»
 перезапускает окно для системных действий, отмена UAC оставляет окно открытым.
 Непредвиденная ошибка запуска записывается в `%LOCALAPPDATA%/Chimera/startup.log`
 и показывает сообщение средствами Windows.
 
-WebView и Lite включают полный Fixed Version WebView2 x64, версия и SHA256
-закреплены в `tools/fetch_webview.py`. Установка движка в Windows и загрузка
-во время запуска не требуются. Архивы выросли из-за комплекта Chromium.
-Целевая платформа — Windows 10/11 x64. На Windows 10 папке переносимого
-движка выдаётся требуемое Microsoft право чтения AppContainer; это локальная
-папка приложения. [Правила Microsoft для Fixed Version Runtime](https://learn.microsoft.com/en-us/microsoft-edge/webview2/concepts/distribution).
+Web берёт системный WebView2 (Evergreen Runtime: всегда есть в Windows 11, в
+Windows 10 приходит с Edge и обновлениями), свой движок в архив не кладётся. Без
+WebView2 интерфейс открывается вкладкой Edge или Chrome. До 1.1.0 WebView и Lite
+везли Fixed Version WebView2 и весили около 385 МБ. Целевая платформа — Windows 10/11 x64.
 
 В выводе `SKIP` означает пропущенный шаг: работающие в системе winws/sing-box
 не перезапускаются. Системные действия без `--full` не выполняются. Полная
@@ -242,13 +240,13 @@ WebView и Lite включают полный Fixed Version WebView2 x64, вер
 
 | Команда | Папка | Интерфейс |
 |---|---|---|
-| `build.bat qt` | `build/Chimera` | Qt с собственным Chromium |
-| `build.bat webview` | `build/Chimera-webview` | переносимый WebView2, нативный WinAPI-трей |
-| `build.bat lite` | `build/Chimera-lite` | отдельное окно Edge/Chrome; без браузера — переносимый WebView2 |
+| `build.bat qt` | `build/Chimera` | Qt с собственным Chromium, запускается на любой Windows 10/11 |
+| `build.bat web` | `build/Chimera-web` | системный WebView2 и нативный WinAPI-трей; без WebView2 — вкладка Edge/Chrome |
+| `build.bat cli` | `build/Chimera-cli` | без интерфейса: команды, TUI и фон без окна (`ui/backend_headless.py`) |
 
-Во всех вариантах есть CLI, TUI и собранный интерфейс. Node 22+ обязателен только при сборке. `tools/set_flavor.py` создаёт временный модуль варианта для Nuitka, `tools/finish_build.py` упаковывает переносимую папку и манифест. Самообновление выбирает архив по встроенному `FLAVOR`.
+Во всех вариантах есть CLI и TUI, собранный интерфейс — в qt и web. Node 22+ обязателен только при сборке qt и web. В cli фон поднимают `chimera start`, автозапуск (`--tray`) и TUI, гасит `chimera stop`; двойной клик по exe открывает TUI в своей консоли. `tools/set_flavor.py` создаёт временный модуль варианта для Nuitka, `tools/finish_build.py` упаковывает переносимую папку и манифест. Самообновление выбирает архив по встроенному `FLAVOR`.
 
-Дымовая проверка: `python tools/smoke_build.py <папка> --flavor qt|webview|lite`. Qt запускается offscreen; WebView2/Lite проверяются через HTTP-мост и headless Edge. Автоматические системные действия отключены переменной `CHIMERA_SMOKE=1`; `--full` разрешает явные проверки системных изменений только на одноразовом CI-раннере.
+Дымовая проверка: `python tools/smoke_build.py <папка> --flavor qt|web|cli`. Qt запускается offscreen; web проверяется через HTTP-мост и headless Edge, cli — командами к фону без окна. Автоматические системные действия отключены переменной `CHIMERA_SMOKE=1`; `--full` разрешает явные проверки системных изменений только на одноразовом CI-раннере.
 
 ## Выпуск 1.0.1 и следующая версия
 
