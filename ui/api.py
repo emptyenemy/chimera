@@ -49,7 +49,7 @@ from modules.dns_jumper import DnsJumper
 from modules.hosts import HostsManager, static_providers
 from modules.proxy import ProxyManager
 from modules.tgproxy import TgProxy
-from modules.version import FLAVOR, VERSION
+from modules.version import FLAVOR, VERSION, WINDOW_BACKENDS
 from modules.winws import WinwsManager
 from modules.hosts.manager import is_admin
 from ui.hub import StateHub
@@ -582,8 +582,7 @@ class Api:
                     "frozen": paths.IS_FROZEN, "flavor": FLAVOR,
                     "window_pids": getattr(self, "window_pids", lambda: [os.getpid()])(),
                     "ui_backends": (["pyside6", "pywebview", "browser"] if not paths.IS_FROZEN
-                                    else {"qt": ["pyside6", "browser"], "webview": ["pywebview", "browser"],
-                                          "lite": ["browser", "pywebview"]}[FLAVOR])})
+                                    else list(WINDOW_BACKENDS[FLAVOR]))})
 
     # --- обновление программы (ui/updater.py, modules/selfupdate.py) ----------
 

@@ -24,7 +24,7 @@ def data_version() -> str:
 
 
 def finish(flavor: str):
-    if flavor not in ("qt", "webview", "lite"):
+    if flavor not in ("qt", "web", "cli"):
         raise ValueError(flavor)
     build = (ROOT / "build").resolve()
     source = (build / flavor / "main.dist").resolve()
@@ -38,9 +38,6 @@ def finish(flavor: str):
     missing = [relative for relative in required if not (ROOT / relative).is_file()]
     if missing:
         raise FileNotFoundError(f"Missing build inputs: {missing}")
-    if flavor != "qt":
-        from tools.fetch_webview import validate
-        validate(ROOT / "bin/webview2")
     if output.exists():
         shutil.rmtree(output)
     shutil.move(str(source), str(output))
@@ -50,8 +47,6 @@ def finish(flavor: str):
     fetch_bins.write_versions(output / "versions.json")
     if flavor == "qt":
         fetch_bins.use_qt_runtime(output)
-    else:
-        shutil.copytree(ROOT / "bin/webview2", output / "bin/webview2")
     # данные, с которыми выходит сборка: от них обновление по воздуху отличает свои правки пользователя
     dataupdate.write_shipped(output, data_version())
     selfupdate.write_manifest(output)

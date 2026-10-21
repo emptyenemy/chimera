@@ -52,11 +52,6 @@ def run():
         webview.settings["REMOTE_DEBUGGING_PORT"] = int(smoke_port)
         webview.settings["OPEN_DEVTOOLS_IN_DEBUG"] = False
 
-    from ui.webview_runtime import prepare
-    runtime = prepare()
-    if runtime is not None:
-        webview.settings["WEBVIEW2_RUNTIME_PATH"] = str(runtime)
-        os.environ["WEBVIEW2_BROWSER_EXECUTABLE_FOLDER"] = str(runtime)
     os.environ["WEBVIEW2_USER_DATA_FOLDER"] = str(paths.DATA_DIR / "webview-profile")
     with ExitStack() as resources:
         api = Api()

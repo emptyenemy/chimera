@@ -40,7 +40,10 @@ def main() -> int:
     # клик по exe без аргументов и без консоли (modules/cli/entry.py). Права администратора
     # для команд не запрашиваем: они говорят с уже работающей Chimera по каналу управления.
     from modules.cli import entry
+    from modules.version import FLAVOR
     argv = sys.argv[1:]
+    if entry.opens_tui(argv, frozen=paths.IS_FROZEN, flavor=FLAVOR) and not entry.has_console():
+        return entry.open_tui_console()
     if entry.route(argv, frozen=paths.IS_FROZEN, console=entry.has_console()) == "cli":
         from modules.cli.app import main as cli_main
         return cli_main(argv)

@@ -19,7 +19,11 @@ if "__compiled__" in globals() or getattr(sys, "frozen", False):
     except ImportError:
         pass
 
-FLAVORS = ("qt", "webview", "lite")
+# qt — окно на своём Chromium (PySide6); web — системный WebView2, без него вкладка
+# Edge/Chrome; cli — только командная строка и TUI, модули держит фон без окна.
+FLAVORS = ("qt", "web", "cli")
+# Сборки до 1.1.0 ищут архив по своему суффиксу: их ведём на вариант с интерфейсом в браузере.
+LEGACY_SUFFIXES = {"-webview": "web", "-lite": "web"}
 
 
 def asset_suffix(flavor: str = FLAVOR) -> str:
@@ -28,8 +32,12 @@ def asset_suffix(flavor: str = FLAVOR) -> str:
     return "" if flavor == "qt" else f"-{flavor}"
 
 
+# Движки окна, которые есть в варианте; первый — по умолчанию.
+WINDOW_BACKENDS = {"qt": ("pyside6", "browser"), "web": ("pywebview", "browser"), "cli": ("headless",)}
+
+
 def default_backend(flavor: str = FLAVOR) -> str:
-    return {"qt": "pyside6", "webview": "pywebview", "lite": "browser"}[flavor]
+    return WINDOW_BACKENDS[flavor][0]
 
 
 _RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")

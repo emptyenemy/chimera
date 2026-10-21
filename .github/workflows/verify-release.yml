@@ -32,12 +32,12 @@ jobs:
           - flavor: qt
             folder: Chimera
             suffix: ""
-          - flavor: webview
-            folder: Chimera-webview
-            suffix: -webview
-          - flavor: lite
-            folder: Chimera-lite
-            suffix: -lite
+          - flavor: web
+            folder: Chimera-web
+            suffix: -web
+          - flavor: cli
+            folder: Chimera-cli
+            suffix: -cli
     steps:
       - uses: actions/checkout@v7
         with:
@@ -75,11 +75,11 @@ jobs:
       - name: Дымовой тест готового архива
         run: python tools/smoke_build.py build/${{ matrix.folder }} --flavor ${{ matrix.flavor }} --full
       - name: WebView2 Runtime
-        if: matrix.flavor == 'webview'
+        if: matrix.flavor == 'web'
         run: ./tools/ensure_webview_runtime.ps1
       - name: Нативное окно WebView2
-        if: matrix.flavor == 'webview'
-        run: python tools/smoke_build.py build/Chimera-webview --flavor webview --native-webview
+        if: matrix.flavor == 'web'
+        run: python tools/smoke_build.py build/Chimera-web --flavor web --native-webview
       - name: Настоящее обновление 1.0.4 → новая версия
         if: matrix.flavor == 'qt'
         run: python tools/verify_upgrade.py "archives/Chimera-$env:VERSION-win64.zip" --version $env:VERSION --from-version 1.0.4

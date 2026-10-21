@@ -25,7 +25,7 @@ def test_release_notes_carry_sha256_of_the_archive():
     assert "cd archives && sha256sum Chimera-*-win64*.zip" in RELEASE
     assert 'gh release create "$GITHUB_REF_NAME" "${zips[@]}"' in RELEASE
     assert "needs: build" in RELEASE
-    for flavor in ("qt", "webview", "lite"):
+    for flavor in ("qt", "web", "cli"):
         assert f"flavor: {flavor}" in RELEASE
     assert "--flavor ${{ matrix.flavor }}" in RELEASE
 

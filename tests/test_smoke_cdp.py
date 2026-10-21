@@ -33,8 +33,8 @@ def test_wait_cdp_rejects_unrelated_page(monkeypatch, url):
 def test_status_validates_the_compiled_flavor():
     import json
 
-    text = json.dumps({"ok": True, "data": {"app": {"flavor": "lite"}}})
-    assert smoke_build._json_flavor(text, "lite")
+    text = json.dumps({"ok": True, "data": {"app": {"flavor": "cli"}}})
+    assert smoke_build._json_flavor(text, "cli")
     assert not smoke_build._json_flavor(text, "qt")
     assert not smoke_build._json_flavor('{"ok":true}', "qt")
     assert not smoke_build._json_flavor('not json', "qt")

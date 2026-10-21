@@ -7,14 +7,14 @@ from tools import finish_build
 
 def test_missing_binary_preserves_previous_build_and_compiler_output(tmp_path, monkeypatch):
     monkeypatch.setattr(finish_build, "ROOT", tmp_path)
-    source = tmp_path / "build/lite/main.dist"
+    source = tmp_path / "build/cli/main.dist"
     source.mkdir(parents=True)
     (source / "Chimera.exe").write_bytes(b"new executable")
-    previous = tmp_path / "build/Chimera-lite"
+    previous = tmp_path / "build/Chimera-cli"
     previous.mkdir()
     (previous / "Chimera.exe").write_bytes(b"previous executable")
     with pytest.raises(FileNotFoundError, match="Missing build inputs"):
-        finish_build.finish("lite")
+        finish_build.finish("cli")
     assert (source / "Chimera.exe").read_bytes() == b"new executable"
     assert (previous / "Chimera.exe").read_bytes() == b"previous executable"
 

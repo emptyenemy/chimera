@@ -39,3 +39,16 @@ def forces_window(argv: list[str]) -> bool:
 
 def backend_override(argv: list[str]) -> str | None:
     return "browser" if "--browser" in argv else None
+
+
+def opens_tui(argv: list[str], frozen: bool, flavor: str) -> bool:
+    """Двойной клик по exe варианта cli: окна нет, вместо него TUI в своей консоли."""
+    return frozen and flavor == "cli" and not argv
+
+
+def open_tui_console() -> int:
+    """`Chimera.exe tui` в новой консоли; фон TUI поднимет сам (tui/remote.py)."""
+    import subprocess
+    subprocess.Popen([sys.executable, "tui"], creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+                     close_fds=True)
+    return 0

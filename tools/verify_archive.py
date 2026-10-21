@@ -29,21 +29,29 @@ def extract(archive, destination, flavor):
         raise ValueError(f"Manifest mismatch: missing {sorted(recorded - actual)}, unlisted {sorted(actual - recorded)}")
     required = (
         "Chimera.exe", "flavor.json", "versions.json", "data-manifest.json", "AGENTS.md", "skills/chimera/SKILL.md",
-        "ui/web-next/index.html", "modules/locales/ru.json", "modules/locales/en.json",
-        "strategies/hosts/flowseal.txt",
+        "modules/locales/ru.json", "modules/locales/en.json", "strategies/hosts/flowseal.txt",
     )
-    if flavor != "qt":
-        required += ("bin/webview2/msedgewebview2.exe", "bin/webview2/msedge.dll",
-                     "bin/webview2/icudtl.dat", "bin/webview2/resources.pak",
-                     "bin/webview2/chimera-runtime.json", "webview/lib/runtimes/win-x64/native/WebView2Loader.dll",
+    if flavor != "cli":
+        required += ("ui/web-next/index.html",)
+    if flavor == "web":
+        required += ("webview/lib/runtimes/win-x64/native/WebView2Loader.dll",
                      "webview/lib/Microsoft.Web.WebView2.Core.dll",
                      "clr_loader/ffi/dlls/amd64/ClrLoader.dll", "pythonnet/runtime/Python.Runtime.dll")
     missing = [name for name in required if not (app / name).is_file()]
     if missing:
         raise ValueError(f"Archive is incomplete: {missing}")
+    # cli — самый маленький: ни интерфейса, ни движков окна; WebView2 не везёт ни один вариант
+    unwanted = ["bin/webview2"]
+    if flavor == "cli":
+        unwanted += ["ui/web-next", "PySide6", "webview", "pythonnet", "clr_loader"]
+    if present := [name for name in unwanted if (app / name).exists()]:
+        raise ValueError(f"Archive carries what this flavor must not: {present}")
     if json.loads((app / "flavor.json").read_text(encoding="utf-8")) != {"flavor": flavor}:
         raise ValueError("Archive flavor mismatch")
-    for directory, pattern in (("ui/web-next/assets", "*.js"), ("lists", "*.txt"), ("strategies/assets", "*.bin")):
+    globs = [("lists", "*.txt"), ("strategies/assets", "*.bin")]
+    if flavor != "cli":
+        globs.append(("ui/web-next/assets", "*.js"))
+    for directory, pattern in globs:
         if not any((app / directory).glob(pattern)):
             raise ValueError(f"Archive has no {directory}/{pattern}")
     return app
@@ -66,13 +74,9 @@ def verify(archive, flavor, version, full=False, screenshot=None, window=True):
         shell = [sys.executable, str(ROOT / "tools/smoke_launch.py"), str(app), "--flavor", flavor]
         if screenshot is not None:
             shell.extend(["--screenshot", str(screenshot)])
-        if window:
+        # у cli окна нет: двойной клик открывает TUI в консоли, фон проверяет smoke_build
+        if window and flavor != "cli":
             subprocess.run(shell, cwd=ROOT, check=True)
-        if window and flavor == "lite":
-            fallback = [*shell, "--no-browser"]
-            if screenshot is not None:
-                fallback[fallback.index("--screenshot") + 1] = str(screenshot.with_stem(screenshot.stem + "-fallback"))
-            subprocess.run(fallback, cwd=ROOT, check=True)
         command = [sys.executable, str(ROOT / "tools/smoke_build.py"), str(app), "--flavor", flavor]
         if full:
             command.append("--full")
@@ -82,7 +86,7 @@ def verify(archive, flavor, version, full=False, screenshot=None, window=True):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--flavor", required=True, choices=("qt", "webview", "lite"))
+    parser.add_argument("--flavor", required=True, choices=("qt", "web", "cli"))
     parser.add_argument("--version", required=True)
     parser.add_argument("--full", action="store_true", help="System changes; disposable Windows runner only")
     parser.add_argument("--screenshot", type=Path)

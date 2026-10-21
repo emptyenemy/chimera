@@ -72,7 +72,34 @@ def test_new_frontend_is_built_before_nuitka_and_only_the_build_ships():
     dirs = _data_dirs()
     assert "ui/web-next" in dirs and "ui/web" not in dirs
     assert not any(d.startswith(("frontend", "node_modules")) for d in dirs)
-    assert "--include-data-dir=ui/web-next=ui/web-next" in BUILD_BAT.split("python -m nuitka", 1)[1]
+    variants = _variants()
+    for flavor in ("qt", "web"):
+        assert "--include-data-dir=ui/web-next=ui/web-next" in variants[flavor]
+    assert "%VARIANT%" in BUILD_BAT.split("python -m nuitka", 1)[1]
+
+
+def _variants() -> dict[str, str]:
+    return dict(re.findall(r":variant_(\w+)\r?\nset VARIANT=([^\r\n]+)", BUILD_BAT))
+
+
+def test_cli_flavor_is_the_smallest():
+    # cli: ни собранного интерфейса, ни движков окна; фон без окна вместо них, и node не нужен
+    variants = _variants()
+    assert set(variants) == {"qt", "web", "cli"}
+    cli = variants["cli"]
+    assert "ui/web-next" not in cli and "--include-module=ui.backend_headless" in cli
+    excluded = set(re.search(r"--nofollow-import-to=(\S+)", cli).group(1).split(","))
+    assert {"PySide6", "webview", "pythonnet", "clr_loader", "ui.backend_qt", "ui.backend_webview",
+            "ui.backend_browser"} <= excluded
+    after_cli = BUILD_BAT.split(":variant_cli", 1)[1]
+    assert "set NO_FRONTEND=1" in after_cli.split(":frontend", 1)[0]
+    assert BUILD_BAT.index("if defined NO_FRONTEND goto compile") < BUILD_BAT.index("npm ci") < BUILD_BAT.index(":compile")
+
+
+def test_no_flavor_bundles_a_webview2_runtime():
+    # web берёт системный WebView2, без него — вкладка браузера (ui/app.py)
+    assert "fetch_webview" not in BUILD_BAT
+    assert "bin/webview2" not in (ROOT / "tools" / "finish_build.py").read_text(encoding="utf-8")
 
 
 def test_new_frontend_build_is_git_ignored():

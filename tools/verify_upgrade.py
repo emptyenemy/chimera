@@ -1,10 +1,14 @@
-"""Check an actual previous release -> new Qt archive upgrade inside a temporary directory."""
+"""Check an actual previous release -> new archive upgrade inside a temporary directory.
+
+--from-suffix picks the old flavor archive (empty for Qt, -webview for the old WebView2 build): the
+old updater looks for its own suffix, and the release carries a copy of the new web archive under it."""
 
 import argparse
 import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,7 +23,7 @@ def run(argv, **kwargs):
                           encoding="utf-8", errors="replace", timeout=300, **kwargs)
 
 
-def verify(archive, version, from_version="1.0.0"):
+def verify(archive, version, from_version="1.0.0", from_suffix=""):
     if sys.platform != "win32":
         raise RuntimeError("The upgrade check requires Windows")
     archive = Path(archive).resolve()
@@ -31,8 +35,10 @@ def verify(archive, version, from_version="1.0.0"):
         spec = importlib.util.spec_from_file_location("old_selfupdate", source)
         old = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(old)
+        # старый модуль берёт FLAVOR из текущих исходников: суффикс собранной старой копии ставим сами
+        old.ASSET_RE = re.compile(r"^Chimera-.+-win64" + re.escape(from_suffix) + r"\.zip$")
 
-        old_zip = work / f"Chimera-{from_version}-win64.zip"
+        old_zip = work / f"Chimera-{from_version}-win64{from_suffix}.zip"
         run(["gh", "release", "download", f"v{from_version}", "--repo", "emptyenemy/chimera",
              "--pattern", old_zip.name, "--dir", str(work)])
         installed = old.stage(old_zip, work / "installed")
@@ -54,7 +60,7 @@ def verify(archive, version, from_version="1.0.0"):
 
         with archive.open("rb") as archive_file:
             digest = hashlib.file_digest(archive_file, "sha256").hexdigest()
-        release = {"tag_name": f"v{version}", "assets": [{"name": archive.name,
+        release = {"tag_name": f"v{version}", "assets": [{"name": f"Chimera-{version}-win64{from_suffix}.zip",
                    "digest": f"sha256:{digest}", "size": archive.stat().st_size,
                    "browser_download_url": archive.as_uri()}]}
         from modules import paths
@@ -83,8 +89,10 @@ def verify(archive, version, from_version="1.0.0"):
         assert (installed / "release-notes" / f"{version}.en.md").is_file()
         assert (installed / "themes" / "catalog.json").is_file()
         assert (work / "rollback" / "Chimera.exe").is_file()
-        print(json.dumps({"from": from_version, "to": version, "ok": True,
-                          "user_files_preserved": list(private), "rollback_saved": True}, ensure_ascii=False))
+        flavor = json.loads((installed / "flavor.json").read_text(encoding="utf-8"))["flavor"]
+        print(json.dumps({"from": from_version, "to": version, "ok": True, "flavor": flavor,
+                          "user_files_preserved": list(private), "rollback_saved": True,
+                          "stale_webview2": (installed / "bin/webview2").exists()}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
@@ -92,5 +100,6 @@ if __name__ == "__main__":
     parser.add_argument("archive", type=Path)
     parser.add_argument("--version", required=True)
     parser.add_argument("--from-version", default="1.0.0")
+    parser.add_argument("--from-suffix", default="", help="Old archive suffix: empty (Qt) or -webview")
     args = parser.parse_args()
-    verify(args.archive, args.version, args.from_version)
+    verify(args.archive, args.version, args.from_version, args.from_suffix)

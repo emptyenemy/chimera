@@ -1,6 +1,6 @@
 """Дымовой тест собранной программы — «как у пользователя, начисто».
 
-    python tools/smoke_build.py [папка сборки] [--full] [--flavor qt|webview|lite]
+    python tools/smoke_build.py [папка сборки] [--full] [--flavor qt|web|cli]
                                           (по умолчанию build\\Chimera, Qt)
 
 --full — ещё и то, что требует прав администратора и меняет систему (запуск winws2,
@@ -148,6 +148,8 @@ def run(build: Path, full: bool = False, front: str = "next", flavor: str = "qt"
     elif flavor != "qt":
         env.update({"CHIMERA_NO_BROWSER": "1", "CHIMERA_HTTP_TOKEN": token})
     log = open(tmp / "engine.log", "wb")
+    if flavor == "cli":
+        return _finish(_run_headless(app, env, log, tmp), tmp, token)
     # --window: exe без аргументов из консоли печатает справку, а окно нужно именно оно
     flags = ["--window" if flavor == "qt" or native_webview else "--browser"]
     proc = subprocess.Popen([str(app / "Chimera.exe"), *flags], cwd=app, env=env, stdout=log,
@@ -206,7 +208,42 @@ def run(build: Path, full: bool = False, front: str = "next", flavor: str = "qt"
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
         log.close()
     result["steps"].append(_cli_check(app, env))
+    return _finish(result, tmp, token)
 
+
+def _run_headless(app: Path, env: dict, log, tmp: Path) -> dict:
+    """Вариант cli: окна нет. `--tray` (так же стартует `chimera start` и автозапуск) поднимает
+    фон без интерфейса; команды идут в него по каналу управления, `stop` его гасит."""
+    proc = subprocess.Popen([str(app / "Chimera.exe"), "--tray"], cwd=app, env=env, stdout=log,
+                            stderr=subprocess.STDOUT)
+    try:
+        deadline = time.monotonic() + 60
+        while not _cli_step(app, env, "status", ["status", "--json"], _json_ok)["ok"]:
+            if proc.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError("Background host did not start")
+            time.sleep(0.5)
+        steps = _cli_checks_while_running(app, env, "cli")
+        steps.append(_cli_step(app, env, "components state --json", ["components", "state", "--json"], _json_ok))
+        steps.append(_cli_step(app, env, "winws strategies --json", ["winws", "strategies", "--json"], _json_ok))
+        steps.append(_cli_step(app, env, "stop: фон закрывается", ["stop"]))
+        try:
+            proc.wait(timeout=30)
+            steps.append({"name": "фон завершился после stop", "ok": True, "detail": ""})
+        except subprocess.TimeoutExpired:
+            steps.append({"name": "фон завершился после stop", "ok": False, "detail": "процесс жив"})
+    except Exception:
+        log.flush()
+        tail = (tmp / "engine.log").read_bytes()[-8000:].decode("utf-8", "replace")
+        print("---- лог фона ----\n" + tail, flush=True)
+        raise
+    finally:
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
+        log.close()
+    steps.append(_cli_check(app, env))
+    return {"steps": steps, "pageErrors": []}
+
+
+def _finish(result: dict, tmp: Path, token: str) -> int:
     failed = skipped = 0
     for s in result["steps"]:
         is_skip = str(s.get("detail", "")).startswith("пропуск:")
@@ -233,8 +270,8 @@ if __name__ == "__main__":
         i = args.index("--flavor")
         flavor = args[i + 1] if i + 1 < len(args) else ""
         del args[i:i + 2]
-    if flavor not in ("qt", "webview", "lite"):
-        sys.exit("--flavor: qt, webview или lite")
+    if flavor not in ("qt", "web", "cli"):
+        sys.exit("--flavor: qt, web или cli")
     screenshot = None
     if "--screenshot" in args:
         i = args.index("--screenshot")
@@ -250,8 +287,8 @@ if __name__ == "__main__":
     if front not in ("next",):
         sys.exit("--frontend: next")
     native_webview = "--native-webview" in args
-    if native_webview and flavor != "webview":
-        sys.exit("--native-webview requires --flavor webview")
+    if native_webview and flavor != "web":
+        sys.exit("--native-webview requires --flavor web")
     args = [a for a in args if a not in ("--full", "--native-webview")]
     sys.exit(run(Path(args[0]) if args else ROOT / "build" / "Chimera",
                  full="--full" in sys.argv, front=front, flavor=flavor, native_webview=native_webview, screenshot=screenshot))

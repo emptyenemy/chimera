@@ -1,7 +1,8 @@
 """UI-режим: выбор оконного движка (config.json -> ui_backend) и запуск окна.
 
 Логика и все методы, доступные фронтенду, — в ui/api.py, движки — в
-ui/backend_qt.py (PySide6/QWebEngineView) и ui/backend_webview.py (pywebview).
+ui/backend_qt.py (PySide6/QWebEngineView) и ui/backend_webview.py (pywebview); в варианте
+cli окна нет, вместо него фон ui/backend_headless.py.
 Фронтенд (ui/web) один и тот же: мост он определяет сам, см. initBridge().
 """
 
@@ -13,6 +14,7 @@ BACKENDS = {
     "pyside6": ("ui.backend_qt", "PySide6"),
     "pywebview": ("ui.backend_webview", "pywebview"),
     "browser": ("ui.backend_browser", _tr('msg.ui.app.standard_library')),
+    "headless": ("ui.backend_headless", _tr('msg.ui.app.standard_library')),
 }
 DEFAULT_BACKEND = default_backend()  # тот, на котором собирается exe (см. build.bat)
 FALLBACK_BACKEND = "browser"
@@ -33,9 +35,8 @@ def run(backend_name: str | None = None):
         name = DEFAULT_BACKEND
 
     from modules import paths
-    from modules.version import FLAVOR
-    available = {"qt": ("pyside6", "browser"), "webview": ("pywebview", "browser"),
-                 "lite": ("browser", "pywebview")}[FLAVOR] if paths.IS_FROZEN else tuple(BACKENDS)
+    from modules.version import FLAVOR, WINDOW_BACKENDS
+    available = WINDOW_BACKENDS[FLAVOR] if paths.IS_FROZEN else tuple(BACKENDS)
     if name not in available:
         name = available[0]
     candidates = [name, *(other for other in ("browser", "pywebview", "pyside6") if other in available and other != name)]
@@ -43,8 +44,8 @@ def run(backend_name: str | None = None):
     for candidate in candidates:
         try:
             if candidate == "pywebview":
-                from ui.webview_runtime import bundled, installed
-                if bundled() is None and not installed():
+                from ui.webview_runtime import installed
+                if not installed():
                     raise RuntimeError("WebView2 is unavailable")
             _load(candidate).run()
             return

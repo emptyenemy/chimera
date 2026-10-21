@@ -29,10 +29,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import release_notes  # noqa: E402
-from modules.version import parse  # noqa: E402
+from modules.version import LEGACY_SUFFIXES, parse  # noqa: E402
 
 REPO = "emptyenemy/chimera"
-FLAVORS = {"qt": ("Chimera", ""), "webview": ("Chimera-webview", "-webview"), "lite": ("Chimera-lite", "-lite")}
+FLAVORS = {"qt": ("Chimera", ""), "web": ("Chimera-web", "-web"), "cli": ("Chimera-cli", "-cli")}
 
 
 FRONTEND = ROOT / "frontend"
@@ -98,6 +98,18 @@ def pack(flavor, version, dist, window):
     return archive
 
 
+def legacy_copies(archive, flavor, version):
+    """Сборки до 1.1.0 ищут архив по своему суффиксу (-webview, -lite): кладём им копию варианта,
+    на который они переходят (modules/version.py, LEGACY_SUFFIXES)."""
+    copies = []
+    for suffix, target in LEGACY_SUFFIXES.items():
+        if target == flavor:
+            copy = archive.with_name(f"Chimera-{version}-win64{suffix}.zip")
+            shutil.copy2(archive, copy)
+            copies.append(copy)
+    return copies
+
+
 def sha256(path):
     digest = hashlib.sha256()
     with open(path, "rb") as f:
@@ -125,7 +137,7 @@ def publish(version, archives, notes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version")
-    parser.add_argument("--flavors", default="qt,webview,lite")
+    parser.add_argument("--flavors", default="qt,web,cli")
     parser.add_argument("--publish", action="store_true", help="Поставить тег и создать релиз на GitHub")
     parser.add_argument("--skip-build", action="store_true", help="Взять готовые папки build/ (той же версии)")
     parser.add_argument("--skip-tests", action="store_true", help="Не гонять тесты исходников (уже прошли на этом коммите)")
@@ -161,13 +173,17 @@ def main():
             if not args.skip_build:
                 build(flavor, version, env)
             archives.append(pack(flavor, version, dist, args.window))
+            archives += legacy_copies(archives[-1], flavor, version)
     finally:
         run("git", "checkout", "--", "modules/version.py")
 
     previous = previous_release(version)
-    if "qt" in flavors and previous:
-        run(sys.executable, "tools/verify_upgrade.py", dist / f"Chimera-{version}-win64.zip",
-            "--version", version, "--from-version", previous)
+    if previous:
+        # обновление настоящего прошлого релиза: Qt, и старый вариант webview — на новый web
+        for old, new in (("", ""), ("-webview", "-web")):
+            if (dist / f"Chimera-{version}-win64{new}.zip").is_file():
+                run(sys.executable, "tools/verify_upgrade.py", dist / f"Chimera-{version}-win64{new}.zip",
+                    "--version", version, "--from-version", previous, "--from-suffix", old)
     checksums = "".join(f"{sha256(a)}  {a.name}\n" for a in archives)
     (dist / "checksums.txt").write_text(checksums, encoding="utf-8", newline="\n")
     notes = dist / "release-notes.txt"

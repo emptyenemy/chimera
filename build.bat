@@ -1,5 +1,5 @@
 @echo off
-REM Portable builds: build.bat [qt|webview|lite] [--post-only]. Node 22+ required.
+REM Portable builds: build.bat [qt|web|cli] [--post-only]. Node 22+ required for qt and web.
 REM build.bat ui - only the interface (frontend -> ui/web-next), no Python checks and no exe.
 setlocal
 cd /d "%~dp0"
@@ -15,28 +15,28 @@ if /I "%FLAVOR%"=="ui" (
     goto frontend
 )
 if /I "%FLAVOR%"=="qt" goto variant_qt
-if /I "%FLAVOR%"=="webview" goto variant_webview
-if /I "%FLAVOR%"=="lite" goto variant_lite
-echo [!] Unknown flavor: %FLAVOR%. Use qt, webview, lite or ui.
+if /I "%FLAVOR%"=="web" goto variant_web
+if /I "%FLAVOR%"=="cli" goto variant_cli
+echo [!] Unknown flavor: %FLAVOR%. Use qt, web, cli or ui.
 exit /b 2
 
+REM qt - own Chromium (QtWebEngine); web - system WebView2, otherwise an Edge/Chrome tab;
+REM cli - commands, TUI and the background host only: no interface, no window engines.
 :variant_qt
-set VARIANT=--enable-plugin=pyside6 --include-module=ui.backend_qt --nofollow-import-to=webview,clr_loader,pythonnet
+set VARIANT=--enable-plugin=pyside6 --include-module=ui.backend_qt --include-module=ui.backend_browser --include-data-dir=ui/web-next=ui/web-next --nofollow-import-to=webview,clr_loader,pythonnet
 goto frontend
-:variant_webview
-set VARIANT=--include-module=ui.backend_webview --include-module=ui.tray_win32 --include-package=clr_loader --include-package=pythonnet --include-package=proxy_tools --include-package=bottle --include-package-data=clr_loader --include-package-data=pythonnet --nofollow-import-to=PySide6,shiboken6,ui.backend_qt
+:variant_web
+set VARIANT=--include-module=ui.backend_webview --include-module=ui.tray_win32 --include-module=ui.backend_browser --include-data-dir=ui/web-next=ui/web-next --include-package=clr_loader --include-package=pythonnet --include-package=proxy_tools --include-package=bottle --include-package-data=clr_loader --include-package-data=pythonnet --nofollow-import-to=PySide6,shiboken6,ui.backend_qt
 goto frontend
-:variant_lite
-set VARIANT=--include-module=ui.backend_webview --include-module=ui.tray_win32 --include-package=clr_loader --include-package=pythonnet --include-package=proxy_tools --include-package=bottle --include-package-data=clr_loader --include-package-data=pythonnet --nofollow-import-to=PySide6,shiboken6,ui.backend_qt
+:variant_cli
+set VARIANT=--include-module=ui.backend_headless --nofollow-import-to=PySide6,shiboken6,webview,clr_loader,pythonnet,proxy_tools,bottle,PIL,ui.backend_qt,ui.backend_webview,ui.backend_browser,ui.browser_window,ui.tray_win32
+set NO_FRONTEND=1
 
 :frontend
 if defined UI_ONLY goto node_check
 python tools\build_env.py
 if errorlevel 1 exit /b 1
-if /I not "%FLAVOR%"=="qt" (
-    python tools\fetch_webview.py
-    if errorlevel 1 exit /b 1
-)
+if defined NO_FRONTEND goto compile
 :node_check
 where node >nul 2>&1
 if errorlevel 1 (
@@ -57,6 +57,7 @@ if defined UI_ONLY (
     echo [ok] Interface built: ui\web-next. Reload the window or browser tab; Python changes need a Chimera restart.
     exit /b 0
 )
+:compile
 for /f "delims=" %%v in ('python -c "from modules.version import VERSION, file_version; print(file_version(VERSION))"') do set FILEVER=%%v
 if not defined FILEVER exit /b 1
 python tools\set_flavor.py %FLAVOR%
@@ -76,7 +77,6 @@ python -m nuitka ^
     --product-version=%FILEVER% ^
     --output-dir=build/%FLAVOR% ^
     --remove-output ^
-    --include-data-dir=ui/web-next=ui/web-next ^
     --include-data-dir=modules/locales=modules/locales ^
     --include-data-dir=release-notes=release-notes ^
     --include-data-dir=themes=themes ^
@@ -95,7 +95,6 @@ python -m nuitka ^
     --include-package=h2 ^
     --include-package=hpack ^
     --include-package=hyperframe ^
-    --include-module=ui.backend_browser ^
     --include-module=modules.service ^
     --include-module=modules._build_flavor ^
     --include-package=tui ^

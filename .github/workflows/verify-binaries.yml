@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: "Release run с архивом release-webview"
+        description: "Release run с архивом release-web"
         required: true
         type: string
       version:
@@ -18,7 +18,7 @@ permissions:
   actions: read
 
 jobs:
-  native-webview:
+  native-web:
     runs-on: windows-latest
     timeout-minutes: 15
     env:
@@ -33,7 +33,7 @@ jobs:
           node-version: "22"
       - uses: actions/download-artifact@v7
         with:
-          name: release-webview
+          name: release-web
           run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
           path: archives
@@ -42,7 +42,7 @@ jobs:
       - name: WebView2 Runtime для проверки окна
         run: .\tools\ensure_webview_runtime.ps1
       - name: Нативный WebView2 и канал CLI
-        run: python tools/smoke_build.py native\Chimera-webview --flavor webview --native-webview
+        run: python tools/smoke_build.py native\Chimera-web --flavor web --native-webview
 
   upgrade:
     runs-on: windows-latest

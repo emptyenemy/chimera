@@ -204,17 +204,12 @@ def run(build, flavor, screenshot=None, no_browser=False, timeout=90):
             if not windows:
                 raise RuntimeError("The exe has no visible Chimera window")
             native = any(name.lower() == "msedgewebview2.exe" for pid, name in family)
-            if (flavor == "webview" or no_browser) and not native:
-                raise RuntimeError("The packaged native window did not open")
-            if native:
-                engines = [image_path(pid) for pid, name in family if name.lower() == "msedgewebview2.exe"]
-                # TEMP раннера — короткий путь 8.3 (RUNNER~1), а путь процесса раскрыт полностью
-                packaged = (app / "bin/webview2").resolve()
-                if not engines or not all(path.is_relative_to(packaged) for path in engines):
-                    raise RuntimeError("The window used a system engine instead of the packaged runtime")
+            from ui.webview_runtime import installed
+            if flavor == "web" and installed() and not native:
+                raise RuntimeError("The system WebView2 window did not open")
             print(json.dumps({"shell": "open", "arguments": [], "clean_config": True,
                               "flavor": flavor, "no_browser": no_browser, "visible": windows,
-                              "packaged_runtime": native, "processes": [name for pid, name in family]}, ensure_ascii=False), flush=True)
+                              "native_window": native, "processes": [name for pid, name in family]}, ensure_ascii=False), flush=True)
             second = ShellProcess(app / "Chimera.exe")
             try:
                 deadline = time.monotonic() + 10
@@ -258,7 +253,7 @@ def run(build, flavor, screenshot=None, no_browser=False, timeout=90):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("build", type=Path)
-    parser.add_argument("--flavor", required=True, choices=("qt", "webview", "lite"))
+    parser.add_argument("--flavor", required=True, choices=("qt", "web"))
     parser.add_argument("--screenshot", type=Path)
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--timeout", type=int, default=90)

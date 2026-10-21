@@ -10,7 +10,7 @@ def write(flavor: str) -> None:
     if flavor == "--clear":
         TARGET.unlink(missing_ok=True)
         return
-    if flavor not in ("qt", "webview", "lite"):
+    if flavor not in ("qt", "web", "cli"):
         raise ValueError(f"unknown build flavor: {flavor}")
     TARGET.write_bytes(f'FLAVOR = "{flavor}"\r\n'.encode())
 
