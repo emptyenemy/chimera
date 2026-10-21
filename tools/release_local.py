@@ -183,7 +183,7 @@ def main():
         for old, new in (("", ""), ("-webview", "-web")):
             if (dist / f"Chimera-{version}-win64{new}.zip").is_file():
                 run(sys.executable, "tools/verify_upgrade.py", dist / f"Chimera-{version}-win64{new}.zip",
-                    "--version", version, "--from-version", previous, "--from-suffix", old)
+                    "--version", version, "--from-version", previous, f"--from-suffix={old}")
     checksums = "".join(f"{sha256(a)}  {a.name}\n" for a in archives)
     (dist / "checksums.txt").write_text(checksums, encoding="utf-8", newline="\n")
     notes = dist / "release-notes.txt"

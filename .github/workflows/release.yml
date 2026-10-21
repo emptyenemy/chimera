@@ -129,7 +129,7 @@ jobs:
           for legacy in webview lite; do
             cp "archives/Chimera-${version}-win64-web.zip" "archives/Chimera-${version}-win64-${legacy}.zip"
           done
-          python tools/verify_upgrade.py "archives/Chimera-${version}-win64-web.zip" --version "$version" --from-version 1.0.4 --from-suffix -webview
+          python tools/verify_upgrade.py "archives/Chimera-${version}-win64-web.zip" --version "$version" --from-version 1.0.4 --from-suffix=-webview
       - name: Релиз
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
