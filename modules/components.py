@@ -65,8 +65,8 @@ _CHECK_TTL = 24 * 3600  # фоновая сверка с апстримом не
 PINS = {
     "winws": {
         "title": "winws2 (zapret2)", "repo": "bol-van/zapret2", "dir": "zapret2",
-        "pin": "v1.0.5.2",
-        "sha256": "f585590bea6da82ac2c74926f6ac17e6204ee8b53e455c2ba2edae0c58c5d4ac",
+        "pin": "v1.0.6",
+        "sha256": "e141b51b60c895fe9548f4d644365461dcad8155e068d284a9aae1724504237d",
         "required": ("winws2.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll",
                      "lua/zapret-lib.lua", "lua/zapret-antidpi.lua"),
     },

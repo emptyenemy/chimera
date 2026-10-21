@@ -19,7 +19,7 @@ import pytest
 from modules import components, paths
 from modules.errors import ChimeraRuntimeError, ChimeraValueError
 
-WINWS_TAG = "v1.0.5.2"
+WINWS_TAG = components.PINS["winws"]["pin"]
 WINWS_REQUIRED = ("winws2.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll",
                   "lua/zapret-lib.lua", "lua/zapret-antidpi.lua")
 
@@ -663,7 +663,7 @@ def test_ensure_installs_when_older_than_pin(env, installs, version):
     assert installs == [("winws", "pinned")]
 
 
-@pytest.mark.parametrize("version", ["v1.0.5.2", "v1.0.5.3", "v1.0.6", "v2.0", "v1.0.10"])
+@pytest.mark.parametrize("version", [WINWS_TAG, "v1.0.6.1", "v1.0.7", "v2.0", "v1.0.10"])
 def test_ensure_leaves_equal_or_newer(env, installs, version):
     put_component("winws", version, source="upstream")
     assert components.ensure("winws") is False
