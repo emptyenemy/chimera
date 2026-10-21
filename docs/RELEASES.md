@@ -23,7 +23,7 @@
    build\build-clean313\Scripts\python.exe tools/release_local.py 1.0.3
    ```
    Нужны Python 3.13 с Nuitka 4.2.2 в чистом venv без системных пакетов (`build\build-clean313` или `.venv`, см. ниже), Node 22+ и `gh` с входом. Сначала скрипт гоняет все тесты из CI (правила — [TESTING.md](TESTING.md)) и на красном останавливается до сборки.
-3. Если всё прошло — то же с `--publish` и `--skip-build`: архивы пересобираются из готовых папок и проверяются ещё раз, на HEAD ставится тег `v<версия>`, тег пушится, `gh release create` выкладывает три архива. Бета — версия с дефисом (`1.1.0-beta.1`), она публикуется пре-релизом.
+3. Если всё прошло — то же с `--publish` и `--skip-build`: архивы пересобираются из готовых папок и проверяются ещё раз, на HEAD ставится тег `v<версия>`, тег пушится, `gh release create` выкладывает архивы трёх вариантов (и копии web под старыми именами). Бета — версия с дефисом (`1.1.0-beta.1`), она публикуется пре-релизом.
 4. На странице Releases появятся три архива: `Chimera-1.0.1-win64.zip`, `Chimera-1.0.1-win64-webview.zip` и `Chimera-1.0.1-win64-lite.zip`. Текст релиза берётся из `release-notes/<версия>.ru.md` и `.en.md`; те же заметки доступны в приложении и на лендинге.
 
 Около гигабайта архивов: через мобильный интернет заливка идёт час и дольше. `gh release create`
@@ -106,7 +106,7 @@ python tools/fetch_bins.py
 
 ## Локальный выпуск (`tools/release_local.py`)
 
-Повторяет шаги `release.yml` на своей машине: версия во `modules/version.py` на время сборки (потом возвращается), `build.bat` для каждого варианта, `Chimera.exe --version`, `tools/smoke_build.py` без `--full`, zip, `tools/verify_archive.py` и `tools/verify_upgrade.py` с последнего опубликованного релиза (Qt и переход старого WebView2 на web). Архив web выкладывается ещё и под именами `-webview` и `-lite`: сборки до 1.1.0 ищут архив по своему суффиксу (`LEGACY_SUFFIXES` в `modules/version.py`). Архивы, `checksums.txt` и текст релиза — в `build/release-<версия>/`. Окно программы проверки не открывают: запуск двойным кликом (`tools/smoke_launch.py`) — с флагом `--window`. Системные проверки `--full` локально не запускаются: они меняют hosts, DNS и TUN.
+Повторяет шаги `release.yml` на своей машине: версия во `modules/version.py` на время сборки (потом возвращается), `build.bat` для каждого варианта, `Chimera.exe --version`, `tools/smoke_build.py` без `--full`, zip, `tools/verify_archive.py` и `tools/verify_upgrade.py` с последнего опубликованного релиза (Qt и переход старого WebView2 на web). Архив web выкладывается ещё и под именами `-webview` и `-lite`: сборки до 1.0.5 ищут архив по своему суффиксу (`LEGACY_SUFFIXES` в `modules/version.py`). Архивы, `checksums.txt` и текст релиза — в `build/release-<версия>/`. Окно программы проверки не открывают: запуск двойным кликом (`tools/smoke_launch.py`) — с флагом `--window`. Системные проверки `--full` локально не запускаются: они меняют hosts, DNS и TUN.
 
 Скрипт отказывается работать с незакоммиченными правками (exe должен совпадать с коммитом), а с `--publish` — и пока HEAD не в `origin/main`, или если тег версии уже стоит на другом коммите.
 
@@ -198,7 +198,7 @@ python tools/fetch_bins.py
 ### Проверка именно ZIP
 
 ```powershell
-python tools/verify_archive.py Chimera-1.1.0-win64-cli.zip --flavor cli --version 1.1.0
+python tools/verify_archive.py Chimera-1.0.5-win64-cli.zip --flavor cli --version 1.0.5
 ```
 
 Проверяется распакованный архив в пути с кириллицей и пробелами: точное
@@ -228,7 +228,7 @@ Qt и web при двойном клике открывают окно, вклю
 
 Web берёт системный WebView2 (Evergreen Runtime: всегда есть в Windows 11, в
 Windows 10 приходит с Edge и обновлениями), свой движок в архив не кладётся. Без
-WebView2 интерфейс открывается вкладкой Edge или Chrome. До 1.1.0 WebView и Lite
+WebView2 интерфейс открывается вкладкой Edge или Chrome. До 1.0.5 WebView и Lite
 везли Fixed Version WebView2 и весили около 385 МБ. Целевая платформа — Windows 10/11 x64.
 
 В выводе `SKIP` означает пропущенный шаг: работающие в системе winws/sing-box
@@ -268,5 +268,5 @@ WebView2 интерфейс открывается вкладкой Edge или 
 на маленьком примере с аннотациями, экспериментальный обход ломал `dataclass`.
 Поэтому сборка и CI переведены на 3.13.
 
-Последний выпуск — **1.1.0**, очередь следующего — в [ROADMAP.md](ROADMAP.md).
+Последний выпуск — **1.0.5**, очередь следующего — в [ROADMAP.md](ROADMAP.md).
 В исходниках остаётся `VERSION = "dev"`; номер выпуска устанавливается при сборке.

@@ -15,7 +15,7 @@ def test_flavor_names_and_backends(flavor, suffix, backend):
 
 
 def test_legacy_flavors_move_to_an_existing_one():
-    # сборки до 1.1.0 (webview, lite) найдут архив по старому суффиксу и получат web
+    # сборки до 1.0.5 (webview, lite) найдут архив по старому суффиксу и получат web
     assert version.LEGACY_SUFFIXES == {"-webview": "web", "-lite": "web"}
     assert set(version.LEGACY_SUFFIXES.values()) <= set(version.FLAVORS)
     assert not set(version.LEGACY_SUFFIXES) & {version.asset_suffix(f) for f in version.FLAVORS}
@@ -23,12 +23,12 @@ def test_legacy_flavors_move_to_an_existing_one():
 
 def test_legacy_release_copies_only_for_their_target(tmp_path):
     from tools import release_local
-    web = tmp_path / "Chimera-1.1.0-win64-web.zip"
+    web = tmp_path / "Chimera-1.0.5-win64-web.zip"
     web.write_bytes(b"zip")
-    copies = release_local.legacy_copies(web, "web", "1.1.0")
-    assert sorted(c.name for c in copies) == ["Chimera-1.1.0-win64-lite.zip", "Chimera-1.1.0-win64-webview.zip"]
+    copies = release_local.legacy_copies(web, "web", "1.0.5")
+    assert sorted(c.name for c in copies) == ["Chimera-1.0.5-win64-lite.zip", "Chimera-1.0.5-win64-webview.zip"]
     assert all(c.read_bytes() == b"zip" for c in copies)
-    assert release_local.legacy_copies(tmp_path / "Chimera-1.1.0-win64-cli.zip", "cli", "1.1.0") == []
+    assert release_local.legacy_copies(tmp_path / "Chimera-1.0.5-win64-cli.zip", "cli", "1.0.5") == []
 
 
 @pytest.mark.parametrize("flavor", version.FLAVORS)

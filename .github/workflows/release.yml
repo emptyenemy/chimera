@@ -125,7 +125,7 @@ jobs:
         run: |
           version="${BUILD_VERSION#v}"
           python tools/verify_upgrade.py "archives/Chimera-${version}-win64.zip" --version "$version" --from-version 1.0.4
-          # сборки до 1.1.0 ищут архив по своему суффиксу: webview и lite переходят на web
+          # сборки до 1.0.5 ищут архив по своему суффиксу: webview и lite переходят на web
           for legacy in webview lite; do
             cp "archives/Chimera-${version}-win64-web.zip" "archives/Chimera-${version}-win64-${legacy}.zip"
           done

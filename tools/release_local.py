@@ -99,7 +99,7 @@ def pack(flavor, version, dist, window):
 
 
 def legacy_copies(archive, flavor, version):
-    """Сборки до 1.1.0 ищут архив по своему суффиксу (-webview, -lite): кладём им копию варианта,
+    """Сборки до 1.0.5 ищут архив по своему суффиксу (-webview, -lite): кладём им копию варианта,
     на который они переходят (modules/version.py, LEGACY_SUFFIXES)."""
     copies = []
     for suffix, target in LEGACY_SUFFIXES.items():
