@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/logo/social-preview-en.png" alt="Chimera · Guardian of the network" width="100%"></p>
+<p align="center"><img src="assets/logo/social-preview-en.png" alt="Chimera" width="100%"></p>
 
 <p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/logo/social-preview.png" alt="Chimera · Хранительница сети" width="100%">
+  <img src="assets/logo/social-preview.png" alt="Chimera" width="100%">
 </p>
 
 <p align="center">
