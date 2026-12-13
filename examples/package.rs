@@ -242,6 +242,7 @@ fn archive<W: Write + Seek>(dir: &Path, out: W) -> Result<()> {
         );
         let mode = if name == EXE { 0o755 } else { 0o644 };
         let options = SimpleFileOptions::default()
+            .system(zip::System::Unix)
             .compression_method(zip::CompressionMethod::Deflated)
             .last_modified_time(zip::DateTime::default())
             .unix_permissions(mode);
