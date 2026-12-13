@@ -225,16 +225,6 @@ fn dispatch(ctx: &Context, method: &str, mut args: Vec<Value>, access: Access) -
                 );
             }
         }
-        "winws_set_youtube_ws" if args.len() == 1 => {
-            return run(
-                ctx,
-                &[
-                    "winws",
-                    "youtube-ws",
-                    args[0].as_str().context("Expected mode")?,
-                ],
-            );
-        }
         "block_check_start" | "chebur_check_start" => {
             let list = args
                 .first()

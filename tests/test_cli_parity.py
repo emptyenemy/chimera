@@ -6,6 +6,7 @@
 """
 
 import inspect
+import json
 import re
 from pathlib import Path
 
@@ -55,7 +56,11 @@ def test_every_call_of_the_new_frontend_is_covered():
     assert files, "нет исходников нового фронта: frontend/src"
     calls = _frontend_calls(files)
     assert "winws_start" in calls, "в новом фронте не нашлось вызовов api(...): изменился способ вызова?"
-    uncovered = sorted(c for c in calls if c not in MAPPED and c not in registry.EXCLUDED)
+    catalog = json.loads((ROOT / "src" / "commands.json").read_text(encoding="utf-8"))
+    rust_methods = {name for action in catalog for name in action["methods"]}
+    uncovered = sorted(calls - rust_methods - set(registry.EXCLUDED))
+    legacy_uncovered = sorted((calls & set(API_METHODS)) - MAPPED - set(registry.EXCLUDED))
+    assert not legacy_uncovered, f"действия окна 1.x без команды: {legacy_uncovered}"
     assert not uncovered, f"действия нового окна без команды: {uncovered}"
 
 
