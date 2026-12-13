@@ -72,6 +72,29 @@ pub fn render(ctx: &Context, args: &[String], data: &Value) -> String {
     };
     let mut out = vec![];
     match arg(1) {
+        "find" => {
+            return items(data)
+                .iter()
+                .map(|s| {
+                    format!(
+                        "{} · {}\n{}",
+                        s["name"].as_str().unwrap_or_default(),
+                        if s["local"] == true {
+                            "Chimera"
+                        } else {
+                            "v2fly"
+                        },
+                        items(&s["domains"])
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n");
+        }
+        "import-service" => return format!("{} · {}", arg(2), data["count"]),
         "show" if data.is_array() => {
             for row in items(data) {
                 out.push(format!(

@@ -3,6 +3,7 @@
 mod apply;
 mod parse;
 mod render;
+mod services;
 mod watch;
 
 use std::collections::HashSet;
@@ -456,6 +457,8 @@ fn dispatch(ctx: &Context, args: &[String], live: bool) -> Result<Value> {
     let params = args.get(2..).unwrap_or_default();
     let name = params.first().map(|s| s.trim());
     match (command, params) {
+        ("find", [key]) => services::find(ctx, key),
+        ("import-service", [key]) => services::import(ctx, key, live),
         ("show", []) => {
             let mut rows = list_info(ctx, false)?;
             if live {

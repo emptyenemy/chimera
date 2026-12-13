@@ -1,4 +1,11 @@
 {
+  "cli.fix.reason.http": "Сервер ответил, доступ не подтверждён",
+  "cli.cmd.lists.find.summary": "Найти сервис в локальном каталоге",
+  "cli.cmd.lists.find.arg.name": "Название сервиса",
+  "cli.cmd.lists.find.ui": "Списки → Найти сервис",
+  "cli.cmd.lists.import-service.summary": "Создать новый список из каталога v2fly",
+  "cli.cmd.lists.import-service.arg.name": "Название сервиса",
+  "cli.cmd.lists.import-service.ui": "Списки → Найти сервис",
   "cli.argname.adapter": "адаптер",
   "cli.argname.apps": "приложения",
   "cli.argname.bindings": "привязки",

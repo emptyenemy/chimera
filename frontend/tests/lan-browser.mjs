@@ -40,6 +40,15 @@ try {
       name
     )
   }
+  await page.evaluate(() => (location.hash = "lists"))
+  await page.getByTestId("service-search").fill("Ватсап")
+  await page
+    .getByText("Добавить в zapret", { exact: true })
+    .click({ timeout: 5000 })
+  await page.getByTestId("service-search").fill("WhatsApp")
+  await page
+    .getByText("Уже в zapret", { exact: true })
+    .waitFor({ timeout: 5000 })
   const ok = await page.evaluate(async () => {
     async function rpc(method, ...args) {
       return (

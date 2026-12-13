@@ -191,6 +191,6 @@ mod tests {
         for action in catalog() {
             assert!(keys.insert(action.key()));
         }
-        assert_eq!(keys.len(), 148);
+        assert_eq!(keys.len(), 150);
     }
 }

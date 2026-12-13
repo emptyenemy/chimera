@@ -18,6 +18,7 @@ const EXE: &str = if cfg!(windows) {
 } else {
     "chimera"
 };
+const CATALOG_LICENSE: &str = "licenses/v2fly.txt";
 const TG_LICENSE: &str = "licenses/tg-ws-proxy.txt";
 const INPUTS: &[&str] = &[
     "LICENSE",
@@ -210,6 +211,10 @@ fn stage(root: &Path, dest: &Path, exe: &Path) -> Result<()> {
         }
     }
     fs::create_dir(dest.join("licenses"))?;
+    fs::write(
+        dest.join(CATALOG_LICENSE),
+        include_bytes!("../assets/catalog/LICENSE.txt"),
+    )?;
     fs::write(dest.join(TG_LICENSE), include_bytes!("../src/tg/LICENSE"))?;
     fs::write(
         dest.join("versions.json"),
@@ -236,7 +241,11 @@ fn archive<W: Write + Seek>(dir: &Path, out: W) -> Result<()> {
             resource(name)
                 || matches!(
                     name,
-                    EXE | TG_LICENSE | "manifest.txt" | "versions.json" | "data-manifest.json"
+                    EXE | CATALOG_LICENSE
+                        | TG_LICENSE
+                        | "manifest.txt"
+                        | "versions.json"
+                        | "data-manifest.json"
                 ),
             "Unexpected release file {name}"
         );

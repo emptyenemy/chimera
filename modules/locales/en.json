@@ -1,4 +1,11 @@
 {
+  "cli.fix.reason.http": "Server responded, access unconfirmed",
+  "cli.cmd.lists.find.summary": "Find a service in the offline directory",
+  "cli.cmd.lists.find.arg.name": "Service name",
+  "cli.cmd.lists.find.ui": "Lists → Find service",
+  "cli.cmd.lists.import-service.summary": "Create a new list from the v2fly catalog",
+  "cli.cmd.lists.import-service.arg.name": "Service name",
+  "cli.cmd.lists.import-service.ui": "Lists → Find service",
   "cli.argname.adapter": "adapter",
   "cli.argname.apps": "apps",
   "cli.argname.bindings": "bindings",

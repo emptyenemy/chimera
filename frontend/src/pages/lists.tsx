@@ -55,6 +55,8 @@ import { fmtNum } from "@/lib/format"
 import { t } from "@/lib/i18n"
 import { notify } from "@/lib/notify"
 import { store, useStore } from "@/lib/store"
+import { desktop,companion } from "@/lib/rust-bridge"
+import { ServiceSearch } from "@/pages/service-search"
 import { RecordDialog } from "@/pages/lists-record-dialog"
 import { LISTS_KEY, applyErrors, applySelections, patchList, readListDraft, registerEditor, setTransport, settleListDraft, track, waitSaved, withSavedList, writeListDraft, type ListInfo, type SaveInfo } from "@/pages/lists-data"
 
@@ -685,12 +687,13 @@ export function ListsPage() {
       id="lists"
       title={t("nav.lists")}
       actions={
-        <Button variant="outline" size="sm" data-testid="lists-record" onClick={() => setRecording(true)}>
+        !companion() && <Button variant="outline" size="sm" data-testid="lists-record" onClick={() => setRecording(true)}>
           <RadarIcon data-icon="inline-start" />
           {t("lists.record.button")}
         </Button>
       }
     >
+      {(desktop() || companion()) && <ServiceSearch open={setCurrent} reload={loadLists} />}
       <div className="@container">
         <div className="grid grid-cols-1 items-start gap-4 @2xl:grid-cols-[300px_1fr]">
           <ListsSide
