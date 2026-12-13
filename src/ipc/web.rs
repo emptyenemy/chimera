@@ -243,13 +243,17 @@ fn dispatch(ctx: &Context, method: &str, mut args: Vec<Value>, access: Access) -
             };
             let result = run(ctx, &["check", "list", list, "--only", scope])?;
             let rows = result["results"].as_array().context("No check results")?;
-            let targets = rows.iter().map(|v| &v["target"]).collect::<Vec<_>>();
+            let targets = rows.iter().map(|v| &v["domain"]).collect::<Vec<_>>();
             let results = rows
                 .iter()
                 .map(|row| {
                     let mut v = row[scope].clone();
                     if v.is_object() {
-                        v["target"] = row["target"].clone();
+                        v["target"] = row["domain"].clone();
+                        if v["error"].is_string() {
+                            v["status"] = json!("error");
+                            v["reason"] = v["error"].take();
+                        }
                     }
                     v
                 })
@@ -300,6 +304,22 @@ mod tests {
             request(&ctx, "config_read", json!([]), Access::Local)["data"]["theme"],
             "dark"
         );
+        Ok(())
+    }
+    #[test]
+    fn list_probe_keeps_target_on_errors() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let ctx = Context::new(d.path().into());
+        crate::atomic_write(&ctx.root.join("lists/sample.txt"), b"192.0.2.0/24\n")?;
+        let v = request(
+            &ctx,
+            "block_check_start",
+            json!(["sample", "request"]),
+            Access::Local,
+        );
+        assert_eq!(v["ok"], true, "{v}");
+        assert!(v["data"]["targets"][0].is_string(), "{v}");
+        assert_eq!(v["data"]["results"][0]["target"], v["data"]["targets"][0]);
         Ok(())
     }
     #[test]
