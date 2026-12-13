@@ -714,20 +714,17 @@ mod tests {
         let (preview, shape) = finalize(&ctx, lines.to_vec(), &ctx.root, staged.path())?;
         assert_eq!(shape, (true, true));
         assert!(!hostlists(&ctx).exists());
-        assert_eq!(
-            preview
-                .iter()
-                .filter(|s| s.starts_with("--hostlist-exclude="))
-                .count(),
-            2
-        );
-        assert_eq!(
-            preview
-                .iter()
-                .filter(|s| s.starts_with("--ipset-exclude="))
-                .count(),
-            2
-        );
+        let profiles: Vec<_> = preview.split(|arg| arg == "--new").collect();
+        // ZapretMac prepends the active YouTube WS profile.
+        assert_eq!(profiles.len(), 2 + usize::from(cfg!(target_os = "macos")));
+        for profile in profiles {
+            for prefix in ["--hostlist-exclude=", "--ipset-exclude="] {
+                assert_eq!(
+                    profile.iter().filter(|arg| arg.starts_with(prefix)).count(),
+                    1
+                );
+            }
+        }
         assert!(!preview.iter().any(|s| s.ends_with("/ipset-user.txt")));
         assert!(preview.iter().any(|s| s.ends_with("/ipset-all.txt")));
         let (normal, _) = finalize(&ctx, lines.to_vec(), &ctx.root, &hostlists(&ctx))?;
