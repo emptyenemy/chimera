@@ -153,7 +153,7 @@ def remove_discovery(only_pid: int | None = None) -> None:
 def relaunch_command() -> list[str]:
     """Как запустить окно заново: собранный exe напрямую, из исходников — main.py."""
     if paths.IS_FROZEN:
-        return [sys.executable, "--window"]
+        return [paths.executable(), "--window"]
     exe = Path(sys.executable)
     pyw = exe.with_name("pythonw.exe")
     return [str(pyw if pyw.exists() else exe), str(Path(__file__).parent.parent / "main.py"), "--window"]

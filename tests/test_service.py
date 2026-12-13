@@ -14,6 +14,10 @@ import pytest
 
 from modules import service
 
+@pytest.fixture(autouse=True)
+def windows_task_scheduler(monkeypatch):
+    monkeypatch.setattr(service, "sys", SimpleNamespace(platform="win32", executable=service.sys.executable))
+
 
 # --- _task_xml: содержимое задачи планировщика --------------------------------
 

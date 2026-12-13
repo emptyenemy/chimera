@@ -398,14 +398,12 @@ def test_winws1_copy_keeps_original_args_with_placeholders(tmp_path):
 
 @needs_src
 def test_generated_strategy_ids_match_stratsdict():
-    """STRATS — единственный источник того, какие id генератор производит."""
+    """Flowseal 2.x поставляет winws2, старые профили winws1 не перезаписываются."""
+    assert set(P.STRATS) == {p.name for p in SRC.glob("general*.bat")}
     generated_ids = {meta[0] for meta in P.STRATS.values()}
     on_disk = {p.stem for p in STRATEGIES_DIR.glob("*.txt")}
-    # default.txt — ручная стратегия, генератором не производится и не трогается
-    assert "default" in on_disk
-    assert "default" not in generated_ids
     assert generated_ids == on_disk - {"default"}
-    assert generated_ids == {p.stem for p in (STRATEGIES_DIR / "winws1").glob("*.txt")}
+    assert generated_ids - {p.stem for p in (STRATEGIES_DIR / "winws1").glob("*.txt")} == {"alt14", "fake-tls-auto-alt4"}
 
 
 @needs_src
@@ -422,7 +420,7 @@ def test_report_matches_current_strategies(tmp_path):
     P.main(src=SRC, out=tmp_path)
 
     ids = sorted(meta[0] for meta in P.STRATS.values())
-    expected = [i + ".txt" for i in ids] + ["winws1/%s.txt" % i for i in ids]
+    expected = [i + ".txt" for i in ids]
     generated = sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*.txt")
                        if p.parent.name in (tmp_path.name, "winws1"))
     assert generated == sorted(expected)
@@ -454,13 +452,13 @@ def test_generated_files_ship_with_data_updates(tmp_path):
     rels = ["strategies/" + p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file()]
     missing = [r for r in rels if not dataupdate.is_data_path(r) and r not in dataupdate.USER_FILES]
     assert not missing
-    assert "strategies/winws1/general.txt" in rels and "strategies/hosts/flowseal.txt" in rels
+    assert "strategies/general.txt" in rels and "strategies/hosts/flowseal.txt" in rels
 
 
 @needs_src
 def test_flowseal_hosts_synced(tmp_path):
     P.sync_resources(SRC, tmp_path)
-    assert (tmp_path / "hosts" / "flowseal.txt").read_bytes() == (SRC / ".service" / "hosts").read_bytes()
+    assert (tmp_path / "hosts" / "flowseal.txt").read_bytes() == (SRC / ".service" / "hosts").read_bytes().replace(b"\r\n", b"\n")
     assert (tmp_path / "hostlists" / "list-general.txt").is_file()
 
 
@@ -481,6 +479,6 @@ def test_sync_keeps_chosen_active_slot(tmp_path):
 
 @needs_src
 def test_default_strategy_not_touched_by_generator(tmp_path):
-    """Ручная стратегия default.txt не должна появляться в выходной папке генератора."""
+    """Генератор не добавляет пример default из zapret2."""
     P.main(src=SRC, out=tmp_path)
     assert not (tmp_path / "default.txt").exists()

@@ -33,10 +33,12 @@ import hashlib
 import importlib
 import io
 import json
-import msvcrt
 import os
+import platform
 import re
 import subprocess
+import sys
+import tarfile
 import threading
 import time
 import urllib.request
@@ -46,6 +48,13 @@ from pathlib import Path
 
 from modules import paths
 from modules.fileutil import atomic_write_text
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
+
+WINDOWS_ASSETS = sys.platform == "win32"
 
 BIN = paths.APP_DIR / "bin"
 STATE_PATH = paths.data_path("components.json")
@@ -65,29 +74,33 @@ _CHECK_TTL = 24 * 3600  # фоновая сверка с апстримом не
 PINS = {
     "winws": {
         "title": "winws2 (zapret2)", "repo": "bol-van/zapret2", "dir": "zapret2",
-        "pin": "v1.0.6",
-        "sha256": "e141b51b60c895fe9548f4d644365461dcad8155e068d284a9aae1724504237d",
+        "pin": "v1.0.9",
+        "sha256": "e0c9bcc6044e285717bab15a2d32f9cb2ea1c266f51bcea03277d6509e47789f",
         "required": ("winws2.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll",
                      "lua/zapret-lib.lua", "lua/zapret-antidpi.lua"),
+        "linux_required": ("nfqws2", "lua/zapret-lib.lua", "lua/zapret-antidpi.lua"),
     },
     "winws1": {
-        # та же версия, что Flowseal кладёт в свой релиз: на ней его стратегии проверены
+        # Старые стратегии Flowseal используют первое поколение zapret.
         "title": "winws (zapret1)", "repo": "bol-van/zapret", "dir": "zapret1",
-        "pin": "v72.9",
-        "sha256": "2d8eef31e4966f32cd25b1ca361b0faa8f3c10cbaa514b8d0b6d82986784dfe7",
+        "pin": "v72.13",
+        "sha256": "c493e33a0dc4eba23a8686efdaba55f59755ad6ade3564aebd9d13f4c65e2e0c",
         "required": ("winws.exe", "WinDivert.dll", "WinDivert64.sys", "cygwin1.dll"),
+        "linux_required": ("nfqws",),
     },
     "singbox": {
         "title": "sing-box", "repo": "SagerNet/sing-box", "dir": "sing-box",
-        "pin": "v1.14.3",
-        "sha256": "d8b86ef58936dba9230ec6a57ffa4243933f3c14ef4809828b6c553440ed1518",
+        "pin": "v1.14.9",
+        "sha256": "51fe912f6b357aca1863a747e9e521603c922fdc1557eecbef5f1271186c76f1",
+        "linux_sha256": "24cadd90f6907ea0c5786a7dd61a3bfc1aa6b6fd0c4455fcf8737b57f6018f33",
         # libcronet.dll ядру нужна только для naive, без неё naive не стартует
         "required": ("sing-box.exe", "libcronet.dll"),
+        "linux_required": ("sing-box", "libcronet.so"),
     },
     "tgproxy": {
         "title": "tg-ws-proxy", "repo": "Flowseal/tg-ws-proxy", "dir": "tg-ws-proxy",
-        "pin": "v1.11.2",
-        "commit": "307a384ab7f522e34bb1a045884d0bd90f40bee5",
+        "pin": "v1.12.0",
+        "commit": "3fc8b9ee984fc36f52d59b2323735dc8d681864d",
         "required": ("proxy/__init__.py", "proxy/tg_ws_proxy.py"),
     },
 }
@@ -119,6 +132,11 @@ def _spec(name: str) -> dict:
     return spec
 
 
+def _required(name: str) -> tuple[str, ...]:
+    spec = _spec(name)
+    return spec["required"] if WINDOWS_ASSETS else spec.get("linux_required", spec["required"])
+
+
 def path(name: str) -> Path:
     """Папка компонента в bin/."""
     return BIN / _spec(name)["dir"]
@@ -139,7 +157,7 @@ def _read_meta(name: str) -> dict:
 
 
 def _files_present(name: str, root: Path) -> bool:
-    return all((root / rel).is_file() for rel in _spec(name)["required"])
+    return all((root / rel).is_file() for rel in _required(name))
 
 
 def tg_core_dir() -> Path | None:
@@ -268,11 +286,16 @@ def _process_lock(name: str):
     BIN.mkdir(parents=True, exist_ok=True)
     fh = open(BIN / f".{name}.lock", "a+b")
     deadline = time.monotonic() + 600
+    acquired = False
     try:
         while True:
             try:
                 fh.seek(0)
-                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                if sys.platform == "win32":
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                acquired = True
                 break
             except OSError:
                 if time.monotonic() > deadline:
@@ -280,11 +303,15 @@ def _process_lock(name: str):
                 time.sleep(0.5)
         yield
     finally:
-        try:
-            fh.seek(0)
-            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
-        except OSError:
-            pass
+        if acquired:
+            try:
+                fh.seek(0)
+                if sys.platform == "win32":
+                    msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
         fh.close()
 
 
@@ -308,7 +335,8 @@ def _resolve(name: str, version: str) -> dict:
     """Какой тег ставить и чем его сверять: {tag, sha256 | commit}."""
     spec = PINS[name]
     if version in ("pinned", spec["pin"]):
-        return {"tag": spec["pin"], "sha256": spec.get("sha256"), "commit": spec.get("commit")}
+        digest = spec.get("linux_sha256", spec.get("sha256")) if not WINDOWS_ASSETS else spec.get("sha256")
+        return {"tag": spec["pin"], "sha256": digest, "commit": spec.get("commit")}
     if version == "latest":
         release = _latest_release(name)
     else:
@@ -333,7 +361,9 @@ def _asset_name(name: str, tag: str) -> str:
         return f"zapret2-{tag}.zip"
     if name == "winws1":
         return f"zapret-{tag}.zip"
-    return f"sing-box-{tag.lstrip('v')}-windows-amd64.zip"
+    if WINDOWS_ASSETS:
+        return f"sing-box-{tag.lstrip('v')}-windows-amd64.zip"
+    return f"sing-box-{tag.lstrip('v')}-linux-amd64.tar.gz"
 
 
 def _fetch_release_zip(name: str, target: dict) -> dict[str, bytes]:
@@ -354,27 +384,46 @@ def _fetch_release_zip(name: str, target: dict) -> dict[str, bytes]:
     return files
 
 
+def _fetch_release_tar(name: str, target: dict) -> dict[str, bytes]:
+    tag = target["tag"]
+    url = f"https://github.com/{PINS[name]['repo']}/releases/download/{tag}/{_asset_name(name, tag)}"
+    blob = _download(name, url)
+    if hashlib.sha256(blob).hexdigest() != target["sha256"]:
+        raise ChimeraRuntimeError("err.components.sha_mismatch", p0=name, p1=tag)
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as archive:
+        for member in archive:
+            leaf = member.name.rsplit("/", 1)[-1]
+            if member.isfile() and leaf in _required("singbox"):
+                extracted = archive.extractfile(member)
+                if extracted is not None:
+                    files[leaf] = extracted.read()
+    return files
+
+
 def _pick(name: str, member: str) -> str | None:
     """Путь файла архива в папке компонента или None — файл не нужен."""
     parts = member.split("/")
     if name == "winws":
         # zapret2-vX/binaries/windows-x86_64/*, zapret2-vX/lua/*.lua и готовые части
-        # фильтра WinDivert (их зовёт стратегия default через --wf-raw-part); остальное —
+        # фильтра WinDivert для стратегий с --wf-raw-part; остальное —
         # исходники и бинарники под другие системы
-        if len(parts) == 4 and parts[1:3] == ["binaries", "windows-x86_64"]:
+        platform_dir = "windows-x86_64" if WINDOWS_ASSETS else "linux-x86_64"
+        if len(parts) == 4 and parts[1:3] == ["binaries", platform_dir]:
             return parts[3]
         if len(parts) == 3 and parts[1] == "lua" and parts[2].endswith(".lua"):
             return "lua/" + parts[2]
-        if len(parts) == 4 and parts[1:3] == ["init.d", "windivert.filter.examples"] and parts[3].endswith(".txt"):
+        if WINDOWS_ASSETS and len(parts) == 4 and parts[1:3] == ["init.d", "windivert.filter.examples"] and parts[3].endswith(".txt"):
             return "windivert.filter/" + parts[3]
         return None
     if name == "winws1":
         # zapret-vX/binaries/windows-x86_64/*; lua в первом zapret нет
-        if len(parts) == 4 and parts[1:3] == ["binaries", "windows-x86_64"]:
+        platform_dir = "windows-x86_64" if WINDOWS_ASSETS else "linux-x86_64"
+        if len(parts) == 4 and parts[1:3] == ["binaries", platform_dir]:
             return parts[3]
         return None
     leaf = parts[-1]
-    return leaf if leaf in PINS["singbox"]["required"] else None
+    return leaf if leaf in _required("singbox") else None
 
 
 def _git_blob_sha(data: bytes) -> str:
@@ -472,13 +521,17 @@ def install(name: str, version: str = "pinned") -> dict:
     -> запись статуса компонента + restart_required, если работающий процесс
     держал старые файлы и новая версия заработает после перезапуска модуля."""
     spec = _spec(name)
+    if not WINDOWS_ASSETS and name != "tgproxy" and (sys.platform != "linux" or platform.machine() != "x86_64"):
+        raise RuntimeError("Native components are available for Windows x64 and Linux x86-64")
     with _locks[name], _process_lock(name):
         _errors.pop(name, None)
         _changed()
         try:
             target = _resolve(name, version)
-            files = _fetch_tg_core(target) if name == "tgproxy" else _fetch_release_zip(name, target)
-            if not all(rel in files for rel in spec["required"]):
+            files = (_fetch_tg_core(target) if name == "tgproxy" else
+                     _fetch_release_tar(name, target) if name == "singbox" and not WINDOWS_ASSETS else
+                     _fetch_release_zip(name, target))
+            if not all(rel in files for rel in _required(name)):
                 raise ChimeraRuntimeError("err.components.incomplete", p0=name, p1=target["tag"])
             root = path(name)
             _cleanup_old(root)
@@ -486,6 +539,8 @@ def install(name: str, version: str = "pinned") -> dict:
             restart_required = False
             for rel, data in sorted(files.items()):
                 restart_required |= _place(root, rel, data)
+                if not WINDOWS_ASSETS and rel in ("nfqws2", "nfqws", "sing-box"):
+                    (root / rel).chmod((root / rel).stat().st_mode | 0o111)
             # файлы прошлой версии, которых в новой нет (переименованный lua и т.п.)
             for rel in old_files - set(files):
                 try:
@@ -512,8 +567,10 @@ def _legacy_version(name: str) -> str | None:
     if name != "singbox":
         return None
     try:
-        out = subprocess.run([str(path(name) / "sing-box.exe"), "version"], capture_output=True, text=True,
-                             timeout=10, creationflags=0x08000000).stdout  # CREATE_NO_WINDOW
+        executable = "sing-box.exe" if WINDOWS_ASSETS else "sing-box"
+        out = subprocess.run([str(path(name) / executable), "version"], capture_output=True,
+                             text=True, timeout=10,
+                             creationflags=0x08000000 if WINDOWS_ASSETS else 0).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     m = re.search(r"version\s+(\d+\.\d+\.\d+)", out)

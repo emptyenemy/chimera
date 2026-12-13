@@ -1,0 +1,6 @@
+{
+  "upstream/tg-ws-proxy": "v1.12.0",
+  "upstream/zapret2": "v1.0.9",
+  "upstream/zapret-discord-youtube": "2.0.0",
+  "upstream/zapret-mac-discord-youtube": "1.1.2"
+}

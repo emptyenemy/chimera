@@ -1,9 +1,12 @@
+import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from tools import smoke_launch
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows shell and Win32 process handles")
 
 
 @pytest.mark.parametrize("opened", [True, False])

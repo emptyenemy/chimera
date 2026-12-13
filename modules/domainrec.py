@@ -16,6 +16,7 @@ from modules.errors import ChimeraRuntimeError
 import ipaddress
 import json
 import subprocess
+import sys
 
 _NO_WINDOW = 0x08000000
 
@@ -90,6 +91,13 @@ _READ_PS = ("Get-DnsClientCache | Where-Object { $_.Type -ne 12 } "
 
 def read_cache() -> set[str]:
     """Имена из кэша DNS. Только чтение."""
+    if sys.platform == "linux":
+        result = subprocess.run(["resolvectl", "--no-ask-password", "--json=short", "show-cache"],
+                                capture_output=True, text=True, timeout=10)
+        if result.returncode:
+            raise RuntimeError(result.stderr.strip() or "Could not read the systemd-resolved DNS cache")
+        keys = (item["key"] for scope in json.loads(result.stdout) for item in scope.get("cache", []))
+        return {_normalize(key["name"]) for key in keys if key.get("name") and key.get("type") != 12}
     res = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _READ_PS],
                          capture_output=True, text=True, timeout=20, creationflags=_NO_WINDOW)
     if res.returncode != 0:
@@ -104,6 +112,9 @@ def read_cache() -> set[str]:
 def flush() -> None:
     """Сбрасывает кэш DNS (нужны права администратора): иначе домены, которые уже были в
     кэше, при записи не покажутся."""
-    res = subprocess.run(["ipconfig", "/flushdns"], capture_output=True, timeout=20, creationflags=_NO_WINDOW)
+    if sys.platform == "linux":
+        res = subprocess.run(["resolvectl", "--no-ask-password", "flush-caches"], capture_output=True, timeout=10)
+    else:
+        res = subprocess.run(["ipconfig", "/flushdns"], capture_output=True, timeout=20, creationflags=_NO_WINDOW)
     if res.returncode != 0:
         raise ChimeraRuntimeError('err.domainrec.could_not_clear_the_dns_cache')

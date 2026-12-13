@@ -115,6 +115,7 @@ Levels exist so that remote channels can be restricted. The proxy link is hidden
 | Proxy → apps | `chimera proxy apps [apps…]` | app |
 | Proxy → “Running programs” | `chimera proxy apps-running` | read |
 | Proxy → autostart | `chimera proxy autostart <on|off>` | app |
+| Proxy → IPv6 outside the TUN | `chimera proxy ipv6 <on|off>` | system |
 | Proxy → “Download sing-box” | `chimera proxy core-download` | app |
 | Telegram: header, Overview | `chimera tg state` | read |
 | Telegram / Overview → toggle | `chimera tg start` | app |
@@ -936,6 +937,16 @@ Start the proxy when Chimera starts. Level: changes the app.
 
 ```
 chimera proxy autostart on
+```
+
+#### `chimera proxy ipv6 <on|off>`
+
+IPv6 outside the TUN: in selective and full TUN the system's IPv6 is not blocked and goes directly; list and application rules do not apply to it. Needed when a service is reachable only over IPv6 (WhatsApp with its IPv4 addresses blocked). Off by default. A running TUN is restarted. Level: changes the system.
+
+- `value` — on or off
+
+```
+chimera proxy ipv6 on
 ```
 
 #### `chimera proxy core-download`

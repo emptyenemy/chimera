@@ -7,6 +7,7 @@
 import inspect
 import json
 import os
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -671,8 +672,10 @@ class Api:
         только то, чем уже пользуются (папку удалили руками — вернётся сама), и
         подтягиваем до нового закрепа уже установленное. Остальное скачается при
         первом запуске модуля."""
+        use_winws = bool(self.winws.config.get("last_strategy") or self.winws.config.get("autostart"))
         in_use = {
-            "winws": bool(self.winws.config.get("last_strategy") or self.winws.config.get("autostart")),
+            "winws": use_winws and self.winws.engine == "zapret2",
+            "winws1": use_winws and self.winws.engine == "zapret1",
             "singbox": bool(self.proxy.config.get("link") or self.proxy.config.get("autostart")),
             "tgproxy": bool(self.tg.config.get("autostart")),
         }
@@ -1921,6 +1924,15 @@ class Api:
         except Exception as e:
             return _err(e)
 
+    @_auto_snapshot(('proxy',))
+    def proxy_set_tun_ipv6(self, value):
+        try:
+            if self.proxy.needs_admin and self.proxy.running and not is_admin():
+                raise ChimeraError("err.admin.tun")
+            return _ok(self.proxy.set_tun_ipv6(value))
+        except Exception as e:
+            return _err(e)
+
     def proxy_download_core(self):
         try:
             return _ok(self.proxy.download_core())
@@ -2033,7 +2045,7 @@ class Api:
     def autostart_set(self, value):
         """Создаёт/удаляет задачу автозапуска. Нужны права администратора."""
         try:
-            if not is_admin():
+            if sys.platform == "win32" and not is_admin():
                 raise ChimeraError("err.admin.autostart")
             # тот же вид, что у autostart_get: фронт кладёт ответ в своё состояние целиком
             return _ok({"enabled": autostart.set_enabled(bool(value)), "supported": autostart.is_supported()})

@@ -1,6 +1,7 @@
 """Чужой sing-box (другая программа, другая папка) не останавливается и не перезапускается."""
 
 import pytest
+from types import SimpleNamespace
 
 from modules.proxy import manager as proxy_manager
 from modules.proxy.manager import SINGBOX_EXE, ProxyManager
@@ -10,6 +11,7 @@ VLESS = "vless://11111111-1111-1111-1111-111111111111@a.example:443?security=tls
 
 @pytest.fixture
 def procs(monkeypatch, tmp_path):
+    monkeypatch.setattr(proxy_manager, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(proxy_manager, "STATE_PATH", tmp_path / "proxy.json")
     table = {}   # pid -> путь к exe
     monkeypatch.setattr(ProxyManager, "_system_pids", staticmethod(lambda: list(table)))

@@ -204,6 +204,10 @@ def h_version(ctx, act, ns):
 def launch_app() -> None:
     """Запускает Chimera в трее, отдельным процессом."""
     cmd = control.relaunch_command() + ["--tray"]
+    if sys.platform == "linux":
+        subprocess.Popen(cmd[:-2] + ["--headless"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     subprocess.Popen(cmd, creationflags=flags, close_fds=True)
 
@@ -246,9 +250,11 @@ def h_stop(ctx, act, ns):
 
 def h_restart(ctx, act, ns):
     c = ctx.client()
-    c.action("restart")
+    c.action("quit" if sys.platform == "linux" else "restart")
     if not _wait(lambda: cl.discover() is None, WAIT_STOP):
         raise CliError.of("cli.err.restart_stop_timeout", "stop_timeout", 1)
+    if sys.platform == "linux":
+        launch_app()
     if WAIT_RESTART and not _wait(lambda: cl.discover() is not None, WAIT_RESTART, 0.5):
         raise CliError.of("cli.err.restart_start_wait", "start_failed", 3)
     return Result({"running": True, "restarted": True}, [t("cli.msg.restarted")])

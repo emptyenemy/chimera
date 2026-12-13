@@ -3,10 +3,12 @@
 translate() берёт стратегию в нашем формате winws1 (strategies/winws1/*.txt),
 parse_bat() — текст .bat или голые аргументы. Перевод отдельных опций и золотой
 перепорт Flowseal проверяет test_port_flowseal.py; здесь главное — инвариант:
-translate(winws1/<id>.txt) даёт ровно те же строки, что генератор положил в <id>.txt.
+После миграции Flowseal на winws2 перевод старых профилей сохраняется по контрольным суммам.
 """
 
+import hashlib
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -38,7 +40,8 @@ def test_strategies_found():
 @pytest.mark.parametrize("sid", IDS)
 def test_translate_equals_generated_strategy(sid):
     got = port.translate(read(STRATEGIES / "winws1" / ("%s.txt" % sid)))
-    assert got == payload(read(STRATEGIES / ("%s.txt" % sid)))
+    known = json.loads((ROOT / "tests" / "winws1-translations.json").read_text(encoding="utf-8"))
+    assert hashlib.sha256("\n".join(got).encode()).hexdigest() == known[sid]
 
 
 @pytest.mark.parametrize("sid", IDS)
@@ -49,8 +52,8 @@ def test_translate_ignores_comments_and_blank_lines(sid):
 
 
 @pytest.mark.skipif(not (SRC / "general.bat").exists(), reason="сабмодуль upstream/zapret-discord-youtube не инициализирован")
-def test_parse_bat_equals_stored_winws1():
-    """parse_bat(.bat Flowseal) = сохранённый strategies/winws1/<id>.txt (без комментариев)."""
+def test_parse_bat_equals_stored_native_profile():
+    """parse_bat(.bat Flowseal 2) = сохранённый strategies/<id>.txt (без комментариев)."""
     spec = importlib.util.spec_from_file_location("port_flowseal", ROOT / "tools" / "port_flowseal.py")
     port_flowseal = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(port_flowseal)
@@ -59,7 +62,7 @@ def test_parse_bat_equals_stored_winws1():
         bat = SRC / fname
         if not bat.exists():
             continue
-        stored = payload(read(STRATEGIES / "winws1" / ("%s.txt" % meta[0])))
+        stored = payload(read(STRATEGIES / ("%s.txt" % meta[0])))
         assert port.parse_bat(bat.read_text(encoding="utf-8-sig")) == stored, fname
 
 

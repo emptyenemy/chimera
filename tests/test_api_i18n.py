@@ -1,6 +1,7 @@
 """Api и языки: ответы с кодом ошибки, старое поле error, каталог для фронта."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -53,6 +54,7 @@ def test_dispatch_unknown_method_is_coded(api):
 
 
 def test_admin_errors_are_coded(api, monkeypatch):
+    monkeypatch.setattr(api_mod, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(api_mod, "is_admin", lambda: False)
     res = api.hosts_set_enabled(True)
     assert res["code"] == "err.admin.hosts" and "администратора" in res["error"]

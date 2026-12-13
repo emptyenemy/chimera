@@ -23,9 +23,16 @@ from pathlib import Path
 IS_FROZEN = bool(getattr(sys, "frozen", False) or "__compiled__" in globals())
 
 
+def executable() -> str:
+    """Entry point for relaunch; Nuitka can report an interpreter path in sys.executable."""
+    if IS_FROZEN and sys.platform == "linux":
+        return str(Path("/proc/self/exe").resolve(strict=True))
+    return sys.executable
+
+
 def _app_dir() -> Path:
     if IS_FROZEN:
-        return Path(sys.executable).resolve().parent
+        return Path(executable()).resolve().parent
     return Path(__file__).resolve().parent.parent
 
 

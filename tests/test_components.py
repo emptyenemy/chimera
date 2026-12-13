@@ -99,6 +99,11 @@ class Net:
         return self.blob
 
 
+@pytest.fixture(autouse=True)
+def windows_archives(monkeypatch):
+    monkeypatch.setattr(components, "WINDOWS_ASSETS", True)
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     """Папки компонентов и состояние — во временной папке, сеть — заглушка."""
@@ -334,8 +339,8 @@ def test_latest_equal_to_pin_is_recorded_as_pinned(env):
 
 # --- 5. ядро tg-ws-proxy --------------------------------------------------------------
 
-COMMIT = "307a384ab7f522e34bb1a045884d0bd90f40bee5"
-TG_INIT = b'__version__ = "1.11.2"\n'
+COMMIT = "3fc8b9ee984fc36f52d59b2323735dc8d681864d"
+TG_INIT = b'__version__ = "1.12.0"\n'
 TG_MAIN = (b"from __future__ import annotations\n"
            b"import os\nimport json\nimport xml.etree.ElementTree\n"
            b"from os import path\n"
@@ -387,7 +392,7 @@ def test_install_tgproxy_checks_every_file_against_the_tree(env):
     # только proxy/*.py: подпапки, README и тесты не берём
     assert files_in(root) == {"proxy/__init__.py", "proxy/tg_ws_proxy.py", "proxy/helper.py", components.META}
     assert (root / "proxy" / "helper.py").read_bytes() == TG_HELPER
-    assert result["version"] == "v1.11.2" and result["source"] == "pinned"
+    assert result["version"] == "v1.12.0" and result["source"] == "pinned"
     assert env.net.downloads == [("tgproxy", f"https://codeload.github.com/Flowseal/tg-ws-proxy/zip/{COMMIT}")]
     assert env.net.api_calls == [
         f"https://api.github.com/repos/Flowseal/tg-ws-proxy/git/trees/{COMMIT}?recursive=1"]
@@ -490,14 +495,14 @@ def test_tgproxy_empty_tree_is_no_release(env):
 def test_tgproxy_latest_resolves_commit_of_the_tag(env):
     files = tg_files()
     new_commit = "b" * 40
-    env.net.api["releases/latest"] = {"tag_name": "v1.12.0"}
-    env.net.api["commits/v1.12.0"] = {"sha": new_commit}
+    env.net.api["releases/latest"] = {"tag_name": "v1.13.0"}
+    env.net.api["commits/v1.13.0"] = {"sha": new_commit}
     env.net.api["git/trees/" + new_commit] = tg_tree(files)
     env.net.blob = tg_archive(files)
 
     result = components.install("tgproxy", "latest")
 
-    assert result["version"] == "v1.12.0" and result["source"] == "upstream"
+    assert result["version"] == "v1.13.0" and result["source"] == "upstream"
     assert env.net.downloads == [("tgproxy", f"https://codeload.github.com/Flowseal/tg-ws-proxy/zip/{new_commit}")]
 
 
@@ -663,7 +668,7 @@ def test_ensure_installs_when_older_than_pin(env, installs, version):
     assert installs == [("winws", "pinned")]
 
 
-@pytest.mark.parametrize("version", [WINWS_TAG, "v1.0.6.1", "v1.0.7", "v2.0", "v1.0.10"])
+@pytest.mark.parametrize("version", [WINWS_TAG, "v1.0.9.1", "v1.0.11", "v2.0", "v1.0.10"])
 def test_ensure_leaves_equal_or_newer(env, installs, version):
     put_component("winws", version, source="upstream")
     assert components.ensure("winws") is False
@@ -744,7 +749,7 @@ def test_legacy_version_only_for_singbox(env):
 
 
 def test_ensure_with_meta_does_not_run_binary(env, installs):
-    put_component("singbox", "v1.14.3")
+    put_component("singbox", components.PINS["singbox"]["pin"])
     env.mp.setattr(subprocess, "run", lambda *a, **k: pytest.fail("версия известна из component.json"))
     assert components.ensure("singbox") is False
 
@@ -777,9 +782,9 @@ def test_frozen_build_never_uses_submodule(env, submodule):
 
 def test_downloaded_copy_wins_over_submodule(env, submodule):
     env.mp.setattr(paths, "IS_FROZEN", False)
-    put_component("tgproxy", "v1.11.2")
+    put_component("tgproxy", "v1.12.0")
     assert components.tg_core_dir() == components.path("tgproxy")
-    assert components.installed("tgproxy") == {"version": "v1.11.2", "source": "pinned"}
+    assert components.installed("tgproxy") == {"version": "v1.12.0", "source": "pinned"}
 
 
 def test_submodule_without_version_has_none_version(env, submodule):
@@ -842,7 +847,7 @@ def test_check_stores_latest_and_status_reports_update_without_network(env):
 
 def test_check_network_error_of_one_component_does_not_stop_others(env):
     put_component("singbox", "v1.10.0")
-    releases(env, singbox="v1.12.0", tgproxy="v1.11.2")
+    releases(env, singbox="v1.12.0", tgproxy="v1.12.0")
     env.net.api["bol-van/zapret2/releases/latest"] = OSError("нет сети")
 
     result = components.check()
@@ -851,7 +856,7 @@ def test_check_network_error_of_one_component_does_not_stop_others(env):
     assert items["winws"]["check_error"] == "нет сети"
     assert items["winws"]["latest"] is None and items["winws"]["update"] is False
     assert items["singbox"]["latest"] == "v1.12.0" and "check_error" not in items["singbox"]
-    assert items["tgproxy"]["latest"] == "v1.11.2"
+    assert items["tgproxy"]["latest"] == "v1.12.0"
     # ошибка не записывается в состояние как ошибка: следующий status() её не повторяет
     assert "check_error" not in {k for i in components.status()["items"] for k in i}
 

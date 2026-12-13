@@ -345,3 +345,109 @@ def test_invalid_vmess_port_does_not_replace_saved_link(pm, monkeypatch):
         pm.set_link(invalid)
     assert pm.config == before
     assert saved == []
+
+
+# --- «IPv6 мимо TUN» (tun_ipv6) -------------------------------------------------------
+
+def _tun_inbound(pm, monkeypatch, mode, ipv6):
+    monkeypatch.setattr(proxy_manager.domains, "split_lists", lambda names: ([], []))
+    pm.config["link"] = VLESS_LINK
+    pm.config["mode"] = mode
+    pm.config["tun_ipv6"] = ipv6
+    return pm.build_config()["inbounds"][0]
+
+
+@pytest.mark.parametrize("mode", ["split", "tun"])
+def test_tun_ipv6_is_off_by_default_and_tun_stays_ipv4_only(pm, monkeypatch, mode):
+    # сотни пользователей без IPv6 и с разными провайдерами: без явного включения
+    # адаптер ровно такой, как был, иначе у них меняется поведение системы
+    assert proxy_manager.DEFAULTS["tun_ipv6"] is False
+    inbound = _tun_inbound(pm, monkeypatch, mode, False)
+    assert inbound["address"] == ["172.18.0.1/30"]
+    assert "route_exclude_address" not in inbound
+    assert inbound["auto_route"] is True and inbound["strict_route"] is True
+
+
+@pytest.mark.parametrize("mode", ["split", "tun"])
+def test_tun_ipv6_adds_address_and_keeps_ipv6_out_of_the_tunnel(pm, monkeypatch, mode):
+    import ipaddress
+
+    inbound = _tun_inbound(pm, monkeypatch, mode, True)
+    nets = [ipaddress.ip_interface(a) for a in inbound["address"]]
+    assert [n.version for n in nets] == [4, 6]
+    v6 = nets[1]
+    assert v6.ip in ipaddress.ip_network("fc00::/7")
+    # шлюз и DNS адаптера занимают следующий адрес, стеку system нужен ещё один
+    # свободный адрес в первом префиксе: /128 sing-box check не ловит, ошибка при запуске
+    assert v6.network.num_addresses >= 4 and v6.ip + 2 in v6.network
+    # IPv6 не заходит в туннель: иначе система предпочтёт IPv4 и соединения к серверу
+    # прокси без IPv6 «устанавливаются» и сразу рвутся
+    assert inbound["route_exclude_address"] == ["::/0"]
+    assert inbound["auto_route"] is True and inbound["strict_route"] is True
+
+
+def test_tun_ipv6_does_not_leak_into_shared_inbound_template(pm, monkeypatch):
+    _tun_inbound(pm, monkeypatch, "split", True)
+    assert proxy_manager._TUN_INBOUND["address"] == ["172.18.0.1/30"]
+    assert "route_exclude_address" not in proxy_manager._TUN_INBOUND
+    assert _tun_inbound(pm, monkeypatch, "split", False)["address"] == ["172.18.0.1/30"]
+
+
+def test_tun_ipv6_does_not_touch_pac_mode_or_dns(pm, monkeypatch):
+    monkeypatch.setattr(proxy_manager.domains, "split_lists", lambda names: ([], []))
+    pm.config["link"] = VLESS_LINK
+    pm.config["mode"] = "pac"
+    off = pm.build_config()
+    pm.config["tun_ipv6"] = True
+    assert pm.build_config() == off
+    assert pm.build_config()["inbounds"][0]["type"] == "mixed"
+    for mode in ("split", "tun"):
+        pm.config["mode"] = mode
+        pm.config["tun_ipv6"] = False
+        dns_off = pm.build_config()["dns"]
+        pm.config["tun_ipv6"] = True
+        assert pm.build_config()["dns"] == dns_off
+
+
+def test_set_tun_ipv6_saves_and_restarts_only_a_running_tun(pm, monkeypatch):
+    saved, restarts = [], []
+    monkeypatch.setattr(pm, "_save", lambda data=None: saved.append(dict(data or {})) or setattr(pm, "config", data))
+    monkeypatch.setattr(ProxyManager, "_restartable", property(lambda self: True))
+    monkeypatch.setattr(pm, "restart", lambda: restarts.append(True))
+    pm.config["link"] = VLESS_LINK
+    pm.config["lists"] = []
+    pm.config["mode"] = "pac"
+    assert pm.set_tun_ipv6(True)["tun_ipv6"] is True
+    assert restarts == []            # PAC не использует TUN
+    pm.config["mode"] = "split"
+    pm.set_tun_ipv6(False)
+    assert restarts == [True]
+    assert saved[-1]["tun_ipv6"] is False
+    pm.set_tun_ipv6(False)
+    assert restarts == [True]
+
+
+def test_ipv6_bypass_requires_a_real_boolean(pm, monkeypatch):
+    inbound = _tun_inbound(pm, monkeypatch, "tun", "false")
+    assert "route_exclude_address" not in inbound
+    assert pm.state()["tun_ipv6"] is False
+    with pytest.raises(ValueError):
+        pm.set_tun_ipv6("false")
+
+
+def test_failed_ipv6_restart_restores_previous_config_and_restarts(pm, monkeypatch):
+    pm.config.update(mode="tun", tun_ipv6=False)
+    monkeypatch.setattr(ProxyManager, "_restartable", property(lambda self: True))
+    monkeypatch.setattr(ProxyManager, "running", property(lambda self: False))
+    restarted_with = []
+
+    def fail():
+        assert pm.config["tun_ipv6"] is True
+        raise RuntimeError("restart failed")
+
+    monkeypatch.setattr(pm, "restart", fail)
+    monkeypatch.setattr(pm, "start", lambda: restarted_with.append(pm.config["tun_ipv6"]))
+    with pytest.raises(RuntimeError, match="restart failed"):
+        pm.set_tun_ipv6(True)
+    assert pm.config["tun_ipv6"] is False
+    assert restarted_with == [False]

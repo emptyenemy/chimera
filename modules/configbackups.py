@@ -201,6 +201,8 @@ def normalize(sid, raw):
                     "winws": winws_manager.DEFAULTS}[sid]
         full = {**defaults, **{k: v for k, v in raw.items() if k in defaults}}
         _bool(full["autostart"])
+        if sid == "proxy":
+            _bool(full["tun_ipv6"])
         portable = dict(full)
         if sid == "proxy":
             if not isinstance(full["link"], str):

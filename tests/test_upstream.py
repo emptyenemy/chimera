@@ -1,11 +1,19 @@
-"""modules/upstream.py — сравнение версий (_key) и выбор последнего тега
-(_latest_tag) с замоканным _git (без сети и без реального git-процесса)."""
+"""Tests for reading local versions and selecting release tags without network access."""
 
+import shutil
 from types import SimpleNamespace
 
 import pytest
 
 from modules import upstream
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="Git is required")
+def test_git_process_runs_on_the_current_platform():
+    result = upstream._git(["--version"])
+    assert result is not None
+    assert result.returncode == 0
+    assert result.stdout.startswith("git version ")
 
 
 # --- _key: натуральное сравнение версий ---------------------------------------

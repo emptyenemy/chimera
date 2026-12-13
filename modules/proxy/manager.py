@@ -24,20 +24,24 @@ import json
 from copy import deepcopy
 import os
 import subprocess
+import signal
+import sys
 import threading
 import time
-import winreg
 from pathlib import Path
+
+if sys.platform == "win32":
+    import winreg
 
 from modules import components, domains, paths, winproc
 from . import parser, subscription
 
 ROOT = Path(__file__).parent.parent.parent
 SINGBOX_DIR = components.path("singbox")
-SINGBOX_EXE = SINGBOX_DIR / "sing-box.exe"
+SINGBOX_EXE = SINGBOX_DIR / ("sing-box" if sys.platform == "linux" else "sing-box.exe")
 # libcronet.dll из того же архива нужна ядру только для naive; без неё naive не стартует
-SINGBOX_CRONET = SINGBOX_DIR / "libcronet.dll"
-SINGBOX_FILES = ("sing-box.exe", "libcronet.dll")
+SINGBOX_CRONET = SINGBOX_DIR / ("libcronet.so" if sys.platform == "linux" else "libcronet.dll")
+SINGBOX_FILES = (SINGBOX_EXE.name, SINGBOX_CRONET.name)
 CONFIG_PATH = paths.data_path("singbox-config.json")
 paths.migrate(Path(__file__).parent / "singbox-config.json", CONFIG_PATH)
 STATE_PATH = paths.data_path("proxy.json")
@@ -76,7 +80,7 @@ _INET_SETTINGS = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 # link — выбранный из них или вставленный вручную (тогда подписки нет);
 # direct_lists — «всегда напрямую»: банки и госсервисы не пускают зарубежные IP прокси
 DEFAULTS = {"link": "", "lists": [], "apps": [], "autostart": False, "mode": "pac", "socks_port": 2080,
-            "subscription": "", "servers": [], "direct_lists": []}
+            "subscription": "", "servers": [], "direct_lists": [], "tun_ipv6": False}
 RUSSIA_DIRECT = "russia-direct"
 MODES = ("pac", "split", "tun")
 
@@ -88,7 +92,7 @@ _TUN_INBOUND = {
     "stack": "system", "mtu": 9000,
 }
 
-_CREATE_NO_WINDOW = 0x08000000
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def _cleanup_old_exe() -> None:
@@ -280,6 +284,35 @@ class ProxyManager:
         self._save({**self.config, "autostart": bool(value)})
         return self.state()
 
+    def set_tun_ipv6(self, value: bool) -> dict:
+        if type(value) is not bool:
+            raise ChimeraValueError("err.proxy.manager.tun_ipv6_boolean")
+        with self._lock:
+            before = self.config
+            if before.get("tun_ipv6") is value:
+                return self.state()
+            restart = not self._pac_mode and self._restartable
+            self._save({**before, "tun_ipv6": value})
+            if restart:
+                try:
+                    self.restart()
+                except Exception as error:
+                    self._save(before)
+                    if not self.running:
+                        try:
+                            self.start()
+                        except Exception as rollback:
+                            raise ChimeraRuntimeError("err.proxy.manager.tun_ipv6_rollback", p0=error, p1=rollback) from error
+                    raise
+            return self.state()
+
+    def _tun_inbound(self) -> dict:
+        inbound = deepcopy(_TUN_INBOUND)
+        if self.config.get("tun_ipv6") is True:
+            inbound["address"].append("fdfe:dcba:9876::1/126")
+            inbound["route_exclude_address"] = ["::/0"]
+        return inbound
+
     def set_apps(self, names) -> dict:
         """Приложения для выборочного TUN — голые имена образов (как в диспетчере
         задач: Discord.exe). sing-box сравнивает process_name с именем файла, так что
@@ -465,7 +498,7 @@ class ProxyManager:
                 # соединение без SNI (приложение банка) узнаётся по домену, который ядро ему выдало
                 "reverse_mapping": True,
             }
-            inbound = dict(_TUN_INBOUND)
+            inbound = self._tun_inbound()
             route = {
                 "rules": [
                     {"action": "sniff"},
@@ -538,7 +571,7 @@ class ProxyManager:
             "auto_detect_interface": True,
             "default_domain_resolver": {"server": "dns-direct"},
         }
-        return dns, dict(_TUN_INBOUND), route
+        return dns, self._tun_inbound(), route
 
     # --- PAC-файл и системный прокси (только режим pac) ----------------------
 
@@ -590,6 +623,8 @@ class ProxyManager:
         atomic_write_text(PAC_PATH, pac)
 
     def _pac_url(self) -> str:
+        if sys.platform == "linux":
+            return PAC_PATH.resolve().as_uri()
         return "file:///" + str(PAC_PATH).replace("\\", "/")
 
     @staticmethod
@@ -602,7 +637,28 @@ class ProxyManager:
         except (OSError, AttributeError):
             pass
 
+    @staticmethod
+    def _desktop_proxy(*args: str) -> str:
+        result = subprocess.run(["gsettings", args[0], "org.gnome.system.proxy", *args[1:]],
+                                capture_output=True, text=True, check=True, timeout=5)
+        return result.stdout.strip()
+
     def _enable_system_proxy(self) -> None:
+        if sys.platform == "linux":
+            mode = self._desktop_proxy("get", "mode")
+            if mode != "'none'" and self._read_autoconfig_url() != self._pac_url():
+                raise RuntimeError("Disable the current desktop proxy before starting Chimera PAC")
+            self._desktop_proxy("set", "autoconfig-url", self._pac_url())
+            try:
+                self._desktop_proxy("set", "mode", "auto")
+                if self._read_autoconfig_url() != self._pac_url():
+                    raise RuntimeError("The desktop did not accept the Chimera PAC settings")
+            except Exception:
+                self._desktop_proxy("set", "mode", mode)
+                self._desktop_proxy("reset", "autoconfig-url")
+                raise
+            self._sysproxy_on = True
+            return
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _INET_SETTINGS, 0,
                             winreg.KEY_SET_VALUE) as k:
             winreg.SetValueEx(k, "AutoConfigURL", 0, winreg.REG_SZ, self._pac_url())
@@ -610,6 +666,12 @@ class ProxyManager:
         self._wininet_refresh()
 
     def _disable_system_proxy(self) -> None:
+        if sys.platform == "linux":
+            if self._read_autoconfig_url() == self._pac_url():
+                self._desktop_proxy("set", "mode", "none")
+                self._desktop_proxy("reset", "autoconfig-url")
+            self._sysproxy_on = False
+            return
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _INET_SETTINGS, 0,
                                 winreg.KEY_SET_VALUE) as k:
@@ -624,6 +686,13 @@ class ProxyManager:
 
     @staticmethod
     def _read_autoconfig_url() -> str | None:
+        if sys.platform == "linux":
+            try:
+                if ProxyManager._desktop_proxy("get", "mode") == "'auto'":
+                    return ProxyManager._desktop_proxy("get", "autoconfig-url").strip("'")
+            except (OSError, subprocess.SubprocessError):
+                pass
+            return None
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, _INET_SETTINGS, 0, winreg.KEY_READ) as k:
                 value, _ = winreg.QueryValueEx(k, "AutoConfigURL")
@@ -718,7 +787,11 @@ class ProxyManager:
                 raise RuntimeError(self._error)
             # ядро поднялось — теперь заворачиваем браузеры на PAC
             if self._pac_mode:
-                self._enable_system_proxy()
+                try:
+                    self._enable_system_proxy()
+                except Exception:
+                    self.stop()
+                    raise
             return self.state()
 
     def _read_error(self, code: int) -> str:
@@ -764,8 +837,11 @@ class ProxyManager:
             return
         for pid in pids:
             try:
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
-                               capture_output=True, creationflags=_CREATE_NO_WINDOW)
+                if sys.platform == "linux":
+                    os.kill(pid, signal.SIGTERM)
+                else:
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                                   capture_output=True, creationflags=_CREATE_NO_WINDOW)
             except OSError:
                 pass
         for _ in range(20):
@@ -812,6 +888,7 @@ class ProxyManager:
             "all_lists": [i["name"] for i in domains.list_info()],
             "core": {"present": SINGBOX_EXE.exists(), "version": self.core_version()},
             "autostart": self.config["autostart"],
+            "tun_ipv6": self.config.get("tun_ipv6") is True,
             "mode": self.config.get("mode", "pac"),
             "socks_port": int(self.config["socks_port"]),
             "needs_admin": self.needs_admin,

@@ -51,7 +51,7 @@ jobs:
           $tag = git rev-parse "v$env:VERSION^{}"
           if ($LASTEXITCODE -ne 0 -or $tag -ne $run.head_sha -or $run.name -ne 'Release') { throw 'Архивы не соответствуют тегу' }
           Write-Output "Исходники архивов: $tag, run $env:SOURCE_RUN"
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.source_run }}
@@ -71,7 +71,7 @@ jobs:
         run: python -m pip install -r requirements-dev.txt
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
       - name: Дымовой тест готового архива
         run: python tools/smoke_build.py build/${{ matrix.folder }} --flavor ${{ matrix.flavor }} --full
       - name: WebView2 Runtime

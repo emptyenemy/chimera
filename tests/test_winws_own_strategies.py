@@ -17,6 +17,8 @@ from modules.errors import ChimeraFileNotFoundError, ChimeraRuntimeError, Chimer
 from modules.winws import filters, manager
 from ui import api as api_mod
 
+pytestmark = pytest.mark.usefixtures("windows_zapret")
+
 TLS = "tls_clienthello_www_google_com.bin"
 Z2_TEXT = "\n".join(["--wf-tcp-out=80,443",
                      "--lua-init=@{WINWS}/lua/zapret-lib.lua",
@@ -433,7 +435,7 @@ def test_check_runs_dry_run_of_the_engine_exe(env):
     assert kw["env"]["__COMPAT_LAYER"] == "RunAsInvoker"
     assert kw["env"] == {**os.environ, "__COMPAT_LAYER": "RunAsInvoker"}
     assert kw["cwd"] == str(env.w2) and kw["timeout"] == 30
-    assert kw["capture_output"] is True and kw["creationflags"] == subprocess.CREATE_NO_WINDOW
+    assert kw["capture_output"] is True and kw["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
     assert kw["encoding"] == "utf-8" and kw["errors"] == "replace"
 
 

@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # в собранной программе сабмодулей и .git нет, спросить git не у кого.
 VERSIONS_FILE = paths.APP_DIR / "versions.json"
 
-_CREATE_NO_WINDOW = 0x08000000
+_CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 # Официальный API релизов python.org — сверка версии интерпретатора.
 # Сам помечает пре-релизы флагом pre_release, так что 3.15-preview отсекается семантически.

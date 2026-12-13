@@ -7,6 +7,7 @@
 
 import io
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -305,10 +306,12 @@ def test_proxy_commands(capsys, running):
     assert run(capsys, "proxy", "apps", "Discord.exe", "chrome.exe")[0] == 0
     assert run(capsys, "proxy", "apps-running")[0] == 0
     assert run(capsys, "proxy", "autostart", "off")[0] == 0
+    assert run(capsys, "proxy", "ipv6", "on")[0] == 0
     assert run(capsys, "proxy", "core-download")[0] == 0
     assert api.called("proxy_set_mode") == [["tun"]]
     assert api.called("proxy_set_apps") == [[["Discord.exe", "chrome.exe"]]]
     assert api.called("proxy_set_autostart") == [[False]]
+    assert api.called("proxy_set_tun_ipv6") == [[True]]
 
 
 def test_proxy_mode_rejects_unknown_value(capsys, running):
@@ -508,6 +511,7 @@ def test_stop_times_out_when_app_does_not_go_away(capsys, running, monkeypatch):
 
 
 def test_restart_asks_the_app_to_restart(capsys, running, monkeypatch):
+    monkeypatch.setattr(commands, "sys", SimpleNamespace(platform="win32"))
     spawned = []
     monkeypatch.setattr(control, "spawn_relaunch", lambda: spawned.append(1))
     monkeypatch.setattr(commands, "WAIT_RESTART", 0)
@@ -547,6 +551,7 @@ def test_start_times_out_with_exit_3(capsys, stopped, monkeypatch):
 
 
 def test_launch_app_starts_window_in_tray(monkeypatch):
+    monkeypatch.setattr(commands, "sys", SimpleNamespace(platform="win32"))
     got = []
     monkeypatch.setattr(commands.subprocess, "Popen", lambda cmd, **kw: got.append(cmd))
     commands.launch_app()
@@ -850,6 +855,7 @@ def test_path_commands(capsys, stopped, monkeypatch):
             pass
 
     reg = Reg()
+    monkeypatch.setattr(pathenv, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(pathenv, "Registry", lambda: reg)
     code, out, _ = run(capsys, "path", "add")
     assert code == 0 and pathenv.app_dir().as_posix() and str(pathenv.app_dir()) in reg.value

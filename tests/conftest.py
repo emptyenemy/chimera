@@ -13,6 +13,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,5 +34,26 @@ _paths.migrate = lambda *a, **kw: None
 def isolate_app_config(tmp_path, monkeypatch):
     """Настройки теста не зависят от работающего приложения и не меняют его конфиг."""
     from modules import appconfig
+    from modules.cli import pathenv
+    from modules.dns_jumper import networkmanager
 
     monkeypatch.setattr(appconfig, "CONFIG_PATH", tmp_path / "config.json")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("GSETTINGS_BACKEND", "memory")
+    monkeypatch.setattr(pathenv, "_linux_link", lambda: tmp_path / ".local/bin/chimera")
+
+    def refuse_live_networkmanager(*args):
+        raise AssertionError(f"Stub NetworkManager in unit tests: {args}")
+
+    monkeypatch.setattr(networkmanager, "nmcli", refuse_live_networkmanager)
+
+
+@pytest.fixture
+def windows_zapret(monkeypatch):
+    """Run the mocked WinDivert tests through the Windows backend on either OS."""
+    from modules.winws import manager
+
+    monkeypatch.setattr(manager, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(manager, "ENGINES", {
+        "zapret2": ("winws", "winws2.exe"), "zapret1": ("winws1", "winws.exe"),
+    })

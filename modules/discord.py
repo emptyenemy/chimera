@@ -12,6 +12,7 @@ from modules.errors import ChimeraRuntimeError
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 # .exe, папка в %APPDATA%, отображаемое имя
@@ -20,6 +21,13 @@ _VARIANTS = [
     ("DiscordPTB.exe", "discordptb", "Discord PTB"),
     ("DiscordCanary.exe", "discordcanary", "Discord Canary"),
     ("DiscordDevelopment.exe", "discorddevelopment", "Discord Development"),
+]
+
+_LINUX_VARIANTS = [
+    ("Discord", "discord", "Discord"),
+    ("DiscordPTB", "discordptb", "Discord PTB"),
+    ("DiscordCanary", "discordcanary", "Discord Canary"),
+    ("DiscordDevelopment", "discorddevelopment", "Discord Development"),
 ]
 
 # ровно эти подпапки чистит service.bat у каждого варианта
@@ -56,10 +64,13 @@ def _running_processes(names: list[str]) -> set[str]:
     """Если modules.winproc (модуль «P») уже завёл общий поиск pid по имени —
     используем его, иначе — tasklist. Никого не убиваем, только смотрим."""
     try:
-        from modules.winproc import pids_by_name
+        from modules.winproc import pids_by_name, user_apps
     except ImportError:
         return _running_via_tasklist(names)
 
+    if sys.platform == "linux":
+        processes = {item["name"].casefold() for item in user_apps()}
+        return {name for name in names if name.casefold() in processes}
     running = set()
     for n in names:
         try:
@@ -92,9 +103,15 @@ def clear_cache(appdata: Path | None = None, running_check=None) -> dict:
     не удаляется ни у одного (частичная чистка вперемешку с ошибкой запутает
     больше, чем просто попросить закрыть Discord и повторить).
     """
-    base = appdata if appdata is not None else _appdata()
-    found = [(exe, dirname, label, base / dirname)
-             for exe, dirname, label in _VARIANTS if (base / dirname).is_dir()]
+    if sys.platform == "linux" and appdata is None:
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+        locations = [(config, _LINUX_VARIANTS)]
+        flatpak = Path.home() / ".var" / "app" / "com.discordapp.Discord" / "config"
+        locations.append((flatpak, _LINUX_VARIANTS[:1]))
+    else:
+        locations = [(appdata if appdata is not None else _appdata(), _VARIANTS)]
+    found = [(exe, dirname, label, base / dirname) for base, variants in locations
+             for exe, dirname, label in variants if (base / dirname).is_dir()]
 
     if not found:
         return {"cleared": [], "freed_bytes": 0, "note": _tr('msg.modules.discord.no_installed_discord_found')}

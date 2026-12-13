@@ -4,12 +4,18 @@
 Api создаём через __new__ (настоящий поднимает менеджеры и потоки), модули — заглушки."""
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
 from modules.dns_jumper import manager as dns_manager
 from modules.proxy import manager as proxy_manager
 from ui import api as api_mod
+
+
+@pytest.fixture(autouse=True)
+def windows_dns(monkeypatch):
+    monkeypatch.setattr(dns_manager, "sys", SimpleNamespace(platform="win32"))
 
 
 class Module:

@@ -3,6 +3,8 @@
 Таймер и время подменены (управляются из теста), PowerShell — заглушка, которая пишет
 команды. Откат должен вернуть именно прежнее состояние адаптера: DHCP или статические серверы."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from modules.dns_jumper import manager as dns_manager
@@ -23,6 +25,7 @@ class FakeTimer:
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    monkeypatch.setattr(dns_manager, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(dns_manager, "CHANGED_PATH", tmp_path / "dns_changed.json")
     cmds = []
     monkeypatch.setattr(dns_manager, "_ps", lambda cmd: cmds.append(cmd) or "")

@@ -23,6 +23,7 @@ import os
 from copy import deepcopy
 import re
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -36,9 +37,14 @@ HOSTLISTS_DIR = STRATEGIES_DIR / "hostlists"
 WINWS1_STRATEGIES_DIR = STRATEGIES_DIR / "winws1"
 USER_STRATEGIES_DIR = paths.DATA_DIR / "strategies"
 WINWS_DIR = components.path("winws")
-WINWS_EXE = WINWS_DIR / "winws2.exe"
+WINWS_EXE = WINWS_DIR / ("nfqws2" if sys.platform == "linux" else "winws2.exe")
 # движок -> (компонент, exe); формат стратегии совпадает с именем движка
 ENGINES = {"zapret2": ("winws", "winws2.exe"), "zapret1": ("winws1", "winws.exe")}
+if sys.platform == "linux":
+    from . import linux
+
+    ENGINES = {"zapret2": ("winws", "nfqws2"), "zapret1": ("winws1", "nfqws")}
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 USER_PREFIX = "my-"  # свои стратегии не пересекаются со встроенными по id
 LOG_PATH = paths.log_path("winws.log")
 paths.migrate(Path(__file__).parent / "winws.log", LOG_PATH)
@@ -87,6 +93,7 @@ def _placeholders(engine: str = "zapret2") -> dict[str, str]:
     return {
         "{WINWS}": _abs_posix(_engine_dir(engine)),
         "{ASSETS}": _abs_posix(ASSETS_DIR),
+        "{FLOWSEAL}": _abs_posix(paths.APP_DIR / "assets" / "flowseal"),
         "{LISTS}": _abs_posix(HOSTLISTS_DIR),
     }
 
@@ -109,7 +116,7 @@ def _enable_tcp_timestamps() -> None:
     не меняет. Неудача запуску не мешает — стратегия просто работает слабее."""
     try:
         subprocess.run(["netsh", "interface", "tcp", "set", "global", "timestamps=enabled"],
-                       capture_output=True, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+                       capture_output=True, timeout=10, creationflags=_NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         pass
 
@@ -167,7 +174,7 @@ def _divert_status_ps() -> str | None:
     try:
         out = subprocess.run(
             ["powershell", "-NoProfile", "-Command", ps],
-            capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW,
+            capture_output=True, text=True, creationflags=_NO_WINDOW,
         )
     except OSError:
         return None
@@ -178,6 +185,7 @@ def _divert_status_ps() -> str | None:
 class WinwsManager:
     # с какими исключениями «напрямую» поднят текущий процесс: (есть домены, есть подсети)
     _direct_shape = (False, False)
+    _linux_inputs = None
 
     @staticmethod
     def direct() -> tuple[list[str], list[str]]:
@@ -189,6 +197,7 @@ class WinwsManager:
         self._current: str | None = None
         self._error: str | None = None
         self._log = None
+        self._capture_active = False
         # RLock: start() внутри зовёт stop(); реентрантность нужна, чтобы не словить
         # дедлок. Сериализует запуск/останов — иначе быстрые клики (переключение +
         # авто-применение фильтров) наслаивают несколько winws2 и они бьются по wf-dup-check.
@@ -455,6 +464,17 @@ class WinwsManager:
         self._direct_shape = (bool(dom), bool(nets))
         return self._apply_game_filter(out)
 
+    @staticmethod
+    def _prepare_linux(args: list[str]) -> tuple[list[str], str]:
+        from . import filters
+        if not filters.IPSET_FILE.exists():
+            try:
+                with filters.IPSET_FILE.open("x", encoding="utf-8") as file:
+                    file.write(filters.IPSET_PLACEHOLDER + "\n")
+            except FileExistsError:
+                pass
+        return linux.prepare(args)
+
     # --- свои стратегии --------------------------------------------------------
 
     def strategy_get(self, strategy_id: str) -> dict:
@@ -540,7 +560,8 @@ class WinwsManager:
             raise ChimeraValueError('err.winws.port_failed', p0=str(e)) from e
         if not lines:
             raise ChimeraValueError('err.winws.strategy_empty')
-        return {"format": "zapret1", "text": "\n".join(lines) + "\n"}
+        fmt = "zapret2" if any(line.startswith("--lua-") for line in lines) else "zapret1"
+        return {"format": fmt, "text": "\n".join(lines) + "\n"}
 
     def strategy_check(self, text: str, fmt: str, engine: str | None = None) -> dict:
         """Проверить стратегию самим движком (--dry-run): опции и доступность файлов.
@@ -553,13 +574,22 @@ class WinwsManager:
         exe = _engine_exe(engine)
         # --dry-run не открывает WinDivert, и права админа ему не нужны; RunAsInvoker
         # снимает требование манифеста, иначе без повышения exe не запустится вовсе
-        env = {**os.environ, "__COMPAT_LAYER": "RunAsInvoker"}
+        env = {**os.environ, "__COMPAT_LAYER": "RunAsInvoker"} if sys.platform == "win32" else None
+        inputs = None
+        if sys.platform == "linux":
+            args, _ = self._prepare_linux(args)
+            if os.geteuid() == 0:
+                inputs = linux.EngineInputs(args, exe.parent)
+                args = inputs.args
         try:
             r = subprocess.run([str(exe), "--dry-run", *args], capture_output=True, text=True, timeout=30,
-                               cwd=str(exe.parent), env=env, creationflags=subprocess.CREATE_NO_WINDOW,
+                               cwd=str(exe.parent), env=env, creationflags=_NO_WINDOW,
                                encoding="utf-8", errors="replace")
         except (OSError, subprocess.SubprocessError) as e:
             raise ChimeraRuntimeError('err.winws.manager.could_not_start_winws2', p0=e) from e
+        finally:
+            if inputs is not None:
+                inputs.close()
         out = [ln.strip() for ln in (r.stdout + r.stderr).splitlines() if ln.strip()]
         diag = [ln for ln in out if ln.lower().startswith(("winws2:", "winws:"))] or out[-3:]
         return {"ok": r.returncode == 0, "engine": engine, "message": " | ".join(diag),
@@ -628,7 +658,9 @@ class WinwsManager:
 
     def start(self, strategy_id: str) -> dict:
         with self._lock:
-            if self.running:
+            if sys.platform == "linux" and os.geteuid() != 0:
+                raise PermissionError("Starting zapret on Linux requires root")
+            if self.running and sys.platform != "linux":
                 # перезапуск/переключение: глушим старый winws2 (и ЖДЁМ его смерти в
                 # _kill_leftovers), но службу WinDivert НЕ удаляем — новый инстанс её
                 # переиспользует. Иначе delete+пересоздание драйвера флакает.
@@ -641,22 +673,35 @@ class WinwsManager:
             exe = _engine_exe(engine)
             if not exe.exists():
                 raise ChimeraFileNotFoundError('err.winws.manager.winws2_exe_was_not_found_check_bin_zapret_win_bu')
-            if _uses_tcp_ts(args):
+            rules = None
+            inputs = None
+            if sys.platform == "linux":
+                args, rules = self._prepare_linux(args)
+                inputs = linux.EngineInputs(args, exe.parent)
+                try:
+                    self.stop(clean_divert=False)
+                except BaseException:
+                    inputs.close()
+                    raise
+                args = inputs.args
+            elif _uses_tcp_ts(args):
                 _enable_tcp_timestamps()
+            self._linux_inputs = inputs
             self._error = None
             # вывод winws2 — в файл, не в PIPE: процесс долгоживущий и болтливый,
             # неосушаемый PIPE-буфер забьётся и повесит winws2.
-            self._log = open(LOG_PATH, "w", encoding="utf-8")
             try:
+                self._log = open(LOG_PATH, "w", encoding="utf-8")
                 self._proc = subprocess.Popen(
                     [str(exe), *args],
                     cwd=str(exe.parent),  # рядом WinDivert.dll/драйвер
                     stdout=self._log,
                     stderr=subprocess.STDOUT,
-                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    creationflags=_NO_WINDOW,
                 )
             except OSError as e:
                 self._close_log()
+                self._close_inputs()
                 self._proc = None
                 raise ChimeraRuntimeError('err.winws.manager.could_not_start_winws2', p0=e) from e
             self._current = strategy_id
@@ -667,12 +712,50 @@ class WinwsManager:
                 self._proc = None
                 self._current = None
                 self._close_log()
+                self._close_inputs()
                 self._error = self._read_error(code)
                 raise RuntimeError(self._error)
+            if rules is not None:
+                try:
+                    linux.activate(rules)
+                except Exception:
+                    self.stop(clean_divert=False)
+                    raise
+                self._capture_active = True
+                threading.Thread(target=self._watch_capture, args=(self._proc,), daemon=True).start()
             # стратегия поднялась — запоминаем для восстановления выбора и автозапуска
             if self.config.get("last_strategy") != strategy_id:
                 self._save({**self.config, "last_strategy": strategy_id})
             return self.state()
+
+    def _watch_capture(self, process) -> None:
+        input_error = None
+        while True:
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                with self._lock:
+                    if self._proc is not process:
+                        return
+                    try:
+                        self._linux_inputs.sync()
+                    except (OSError, ValueError) as error:
+                        input_error = str(error)
+                        self._error = input_error
+                    else:
+                        if input_error is not None and self._error == input_error:
+                            self._error = None
+                        input_error = None
+            else:
+                with self._lock:
+                    if self._proc is process and self._capture_active:
+                        self.stop()
+                return
+
+    def _close_inputs(self) -> None:
+        inputs, self._linux_inputs = self._linux_inputs, None
+        if inputs is not None:
+            inputs.close()
 
     def _read_error(self, code: int) -> str:
         """Сообщение об ошибке из лога winws2.
@@ -703,6 +786,9 @@ class WinwsManager:
 
     def stop(self, clean_divert: bool = True) -> dict:
         with self._lock:
+            if sys.platform == "linux" and self._capture_active:
+                linux.deactivate()
+                self._capture_active = False
             # 1) свой процесс — мягко, потом жёстко
             if self._proc and self._proc.poll() is None:
                 self._proc.terminate()
@@ -710,9 +796,14 @@ class WinwsManager:
                     self._proc.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     self._proc.kill()
+                    if sys.platform == "linux":
+                        self._proc.wait(timeout=5)
             self._proc = None
             self._current = None
             self._close_log()
+            self._close_inputs()
+            if sys.platform == "linux":
+                return self.state()
             # 2) добиваем все оставшиеся winws2 (в т.ч. от прошлой сессии) и ждём смерти
             self._kill_leftovers()
             # 3) выгружаем и удаляем службу WinDivert — иначе драйвер ядра остаётся
@@ -729,7 +820,7 @@ class WinwsManager:
             try:
                 subprocess.run(
                     ["taskkill", "/F", "/T", "/IM", exe],
-                    capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
+                    capture_output=True, creationflags=_NO_WINDOW,
                 )
             except OSError:
                 pass
@@ -756,7 +847,7 @@ class WinwsManager:
                 try:
                     subprocess.run(
                         ["sc", action, name],
-                        capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW,
+                        capture_output=True, creationflags=_NO_WINDOW,
                     )
                 except OSError:
                     pass

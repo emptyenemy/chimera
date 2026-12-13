@@ -115,6 +115,7 @@
 | Прокси → приложения | `chimera proxy apps [приложения…]` | app |
 | Прокси → «Запущенные программы» | `chimera proxy apps-running` | read |
 | Прокси → автозапуск | `chimera proxy autostart <on|off>` | app |
+| Прокси → IPv6 мимо TUN | `chimera proxy ipv6 <on|off>` | system |
 | Прокси → «Скачать sing-box» | `chimera proxy core-download` | app |
 | Telegram: шапка, Обзор | `chimera tg state` | read |
 | Telegram / Обзор → включатель | `chimera tg start` | app |
@@ -936,6 +937,16 @@ chimera proxy apps-running
 
 ```
 chimera proxy autostart on
+```
+
+#### `chimera proxy ipv6 <on|off>`
+
+IPv6 мимо TUN: в выборочном и полном TUN IPv6 системы не блокируется и идёт напрямую, правила списков и приложений к нему не применяются. Нужно, когда сервис доступен только по IPv6 (WhatsApp при заблокированных IPv4-адресах). По умолчанию off. Работающий TUN перезапускается. Уровень: изменение системы.
+
+- `значение` — on или off
+
+```
+chimera proxy ipv6 on
 ```
 
 #### `chimera proxy core-download`

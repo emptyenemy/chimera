@@ -115,6 +115,15 @@ def test_split_app_rule_is_exact_and_applies_outside_domain_lists(rules):
     assert routeexplain.explain('unlisted.example', app='Discord.exe', **rules)['proxy']['outbound'] == 'direct'
 
 
+@pytest.mark.parametrize('mode', ['tun', 'split'])
+def test_tun_ipv6_bypass_precedes_proxy_rules(rules, mode):
+    rules['proxy_config'].update(mode=mode, tun_ipv6=True)
+    report = routeexplain.explain('2001:db8::2', app='Discord.exe', **rules)
+    assert report['proxy']['outbound'] == 'direct'
+    assert report['proxy']['reason'] == 'tun_ipv6'
+    assert routeexplain.explain('203.0.113.2', app='Discord.exe', **rules)['proxy']['outbound'] == 'proxy'
+
+
 def test_pac_ipv6_subnets_have_different_coverage_from_tun_and_exact_addresses(rules):
     report = routeexplain.explain('2001:db8::2', **rules)
     assert report['matches'][0]['kind'] == 'network'

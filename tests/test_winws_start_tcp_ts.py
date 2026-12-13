@@ -7,6 +7,8 @@ import pytest
 
 from modules.winws import manager
 
+pytestmark = pytest.mark.usefixtures("windows_zapret")
+
 NETSH = ["netsh", "interface", "tcp", "set", "global", "timestamps=enabled"]
 
 

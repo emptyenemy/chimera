@@ -166,6 +166,8 @@ def test_autostart_task_starts_the_window_in_tray(monkeypatch):
 
 def test_old_autostart_task_with_only_tray_is_refreshed(monkeypatch):
     from tests.test_autostart import _Run, _task_query_xml
+    from types import SimpleNamespace
+    monkeypatch.setattr(autostart, "sys", SimpleNamespace(platform="win32", executable=sys.executable))
     monkeypatch.setattr(paths, "IS_FROZEN", True)
     run = _Run(_task_query_xml(sys.executable, "--tray"))
     monkeypatch.setattr(autostart.subprocess, "run", run)

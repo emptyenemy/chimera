@@ -14,6 +14,7 @@ import ipaddress
 import json
 import re
 import subprocess
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -121,6 +122,11 @@ class DnsJumper:
         all_ips = list(p.get("servers", [])) + list(p.get("ipv6", []))
         if not all_ips:
             raise ChimeraValueError('err.dns_jumper.manager.the_provider_has_no_ip_servers_to_use_for_system')
+        if sys.platform == "linux":
+            from . import networkmanager
+            networkmanager.use(idx, all_ips)
+            self._remember(idx, True)
+            return {**p, "encrypted": False}
         doh = p.get("doh", "")
         cmds = []
         if doh:
@@ -145,6 +151,11 @@ class DnsJumper:
 
     def reset_dns(self, adapter_index: int) -> None:
         """Возврат на DNS от DHCP (как «Восстановить» в DNS Jumper)."""
+        if sys.platform == "linux":
+            from . import networkmanager
+            networkmanager.apply(int(adapter_index), ["", "", "no", "no"])
+            self._remember(int(adapter_index), False)
+            return
         _ps(
             f"Set-DnsClientServerAddress -InterfaceIndex {int(adapter_index)} "
             f"-ResetServerAddresses; Clear-DnsClientCache"
@@ -169,7 +180,7 @@ class DnsJumper:
         """Заданы ли DNS-серверы адаптера вручную (True) или приходят по DHCP (False).
         None — узнать не удалось. Смотрим реестр: значение NameServer у интерфейса
         пусто при DHCP."""
-        if not guid:
+        if sys.platform == "linux" or not guid:
             return None
         import winreg
         path = rf"SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\{guid}"
@@ -184,6 +195,9 @@ class DnsJumper:
         return bool(str(value).strip())
 
     def _snapshot(self, idx: int) -> dict:
+        if sys.platform == "linux":
+            from . import networkmanager
+            return networkmanager.snapshot(idx)
         for a in self.adapters():
             if a.get("index") == idx:
                 return {"dns": list(a.get("dns") or []), "static": self._is_static(a.get("guid"))}
@@ -252,6 +266,11 @@ class DnsJumper:
         """Вернуть адаптеру снимок _snapshot(): прежние статические серверы или DHCP.
         Снимок мог полежать на диске (автонастройка), поэтому адреса проверяются до PowerShell."""
         idx = int(adapter_index)
+        if sys.platform == "linux":
+            from . import networkmanager
+            networkmanager.apply(idx, previous["settings"], expected_profile=previous["profile"])
+            self._remember(idx, bool(was_ours))
+            return
         servers = [str(ipaddress.ip_address(ip)) for ip in (previous.get("dns") or [])]
         if previous.get("static") and servers:
             quoted = ",".join(f"'{ip}'" for ip in servers)

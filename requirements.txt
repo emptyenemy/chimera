@@ -1,15 +1,15 @@
-PySide6>=6.11
+PySide6>=6.12.1
 # Второй движок окна (config.json -> "ui_backend": "pywebview"): системный WebView2
 # вместо своего Chromium. Входит в вариант build.bat web; qt и cli его не включают.
 pywebview>=5.0
 # AES для ядра tg-ws-proxy (без неё фолбэк через ctypes/OpenSSL, на Windows ненадёжен)
-cryptography>=41.0
+cryptography>=51.0.1
 # CA-бандл для ядра tg-ws-proxy: с v1.10.0 proxy/utils.py импортирует certifi
 # безусловно (корневые сертификаты для запросов к GitHub), без пакета ядро не
 # импортируется вообще. В сборке — через --include-package в build.bat.
-certifi>=2026.6
-# HTTP/2 для медиа tg-ws-proxy 1.11; тот же httpx и extra, что закреплены в апстриме.
-httpx[http2]==0.28.1
+certifi>=2026.11.20
+# HTTP/2 для медиа tg-ws-proxy 1.12. Версию httpx проверяют тесты совместимости.
+httpx[http2]==0.29.0
 # Полноэкранный терминальный интерфейс `chimera tui` (tui/textual_app.py). Тянет rich,
 # markdown-it-py, pygments. Без пакета `chimera tui` откатывается на простое меню (--simple).
 # В сборке — через --include-package в build.bat.

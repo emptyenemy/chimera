@@ -413,7 +413,7 @@ def test_write_manifest_lists_all_files_relative(tmp_path):
 def test_update_script_relaunches_the_window_not_a_bare_exe(layout):
     # без аргументов exe из консоли печатает справку (modules/cli/entry.py), поэтому окно зовём явно
     app, staged, upd = layout
-    script = selfupdate.write_script(app, staged, _finished_pid(), restart_service=False, relaunch=True,
+    script = selfupdate.write_script(app, staged, 1, restart_service=False, relaunch=True,
                                      script=upd / "apply.cmd", log=upd / "update.log",
                                      rollback=upd / "rollback")
     line = [ln for ln in script.read_text(encoding="utf-8", errors="replace").splitlines() if ln.startswith('start ""')]

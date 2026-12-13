@@ -3,7 +3,14 @@
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from modules import autostart, paths, service
+
+
+@pytest.fixture(autouse=True)
+def windows_scheduler(monkeypatch):
+    monkeypatch.setattr(autostart, "sys", SimpleNamespace(platform="win32", executable=sys.executable))
 
 
 def test_launch_target_frozen_runs_exe_directly(monkeypatch):
@@ -16,6 +23,7 @@ def test_launch_target_frozen_runs_exe_directly(monkeypatch):
 
 
 def test_launch_target_from_sources_runs_main_py(monkeypatch):
+    monkeypatch.setattr(autostart.sys, "executable", str(paths.APP_DIR / "python.exe"))
     monkeypatch.setattr(paths, "IS_FROZEN", False)
     command, arguments = autostart._launch_target()
     assert command.lower().endswith(("pythonw.exe", "python.exe"))

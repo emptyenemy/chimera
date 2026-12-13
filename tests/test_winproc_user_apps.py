@@ -15,12 +15,15 @@ def test_user_apps_shape_and_order():
     names = [a["name"] for a in apps]
     assert names == sorted(names, key=str.lower)
     assert len({n.lower() for n in names}) == len(names)  # без повторов по регистру
-    assert all(n.lower().endswith(".exe") and a["count"] >= 1 for n, a in zip(names, apps, strict=True))
+    assert all((sys.platform != "win32" or n.lower().endswith(".exe")) and a["count"] >= 1
+               for n, a in zip(names, apps, strict=True))
 
 
 def test_user_apps_includes_current_process_and_skips_session_zero():
     names = {a["name"].lower() for a in winproc.user_apps()}
-    assert os.path.basename(sys.executable).lower() in names
+    executable = (os.path.basename(sys.executable) if sys.platform == "win32"
+                  else os.path.basename(os.path.realpath(sys.executable)))
+    assert executable.lower() in names
     # System/Idle/службы — в сессии 0, пользователю их выбирать незачем
     assert "system" not in names
     assert "services.exe" not in names

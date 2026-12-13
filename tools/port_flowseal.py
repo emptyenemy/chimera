@@ -22,7 +22,6 @@ bol-van/zapret), синхронизирует блобы, хостлисты и 
 
 Запуск:  python tools/port_flowseal.py [path/to/zapret-discord-youtube]
 """
-import shutil
 import sys
 from pathlib import Path
 
@@ -33,6 +32,7 @@ from modules.winws.port import (  # noqa: E402
     LUA_INIT,
     BlobRegistry,
     PortError,
+    parse_bat,
     extract_cmd,
     profile_label,
     split_segments,
@@ -60,6 +60,8 @@ ACTIVE_SLOT_PREFIX = "ACTIVE_"
 
 # имя .bat -> (id, отображаемое имя, порядок в UI, описание)
 STRATS = {
+    "general (ALT14).bat": ("alt14", "ALT14", 43, "Flowseal · zapret2"),
+    "general (FAKE TLS AUTO ALT4).bat": ("fake-tls-auto-alt4", "FAKE TLS AUTO ALT4", 54, "Flowseal · zapret2"),
     "general.bat": ("general", "GENERAL", 20,
                     "База Flowseal: multisplit pos=1 с seqovl (паттерн google для Discord/Google, "
                     "4pda для остального)."),
@@ -207,6 +209,12 @@ def render_all(src: Path) -> dict[str, str]:
             print("ПРОПУСК (нет файла): %s" % fname)
             continue
         try:
+            text = bat.read_text(encoding="utf-8-sig")
+            if "winws2.exe" in text.lower():
+                sid, name, order, _ = meta
+                header = f'# name: {name}\n# desc: Flowseal · zapret2\n# source: Flowseal "{fname}"\n# order: {order}\n\n'
+                files[f"{sid}.txt"] = header + "\n".join(parse_bat(text)) + "\n"
+                continue
             files["%s.txt" % meta[0]] = render(bat, meta)
             files["winws1/%s.txt" % meta[0]] = render_winws1(bat, meta)
         except PortError as e:
@@ -231,9 +239,12 @@ def sync_resources(src: Path, out: Path = OUT) -> None:
             print("ПРОПУСК (нет в источнике): %s" % s.relative_to(src).as_posix())
             continue
         d.parent.mkdir(parents=True, exist_ok=True)
-        if d.exists() and (d.name.startswith(ACTIVE_SLOT_PREFIX) or d.read_bytes() == s.read_bytes()):
+        raw = s.read_bytes()
+        if d.suffix == ".txt":
+            raw = raw.replace(b"\r\n", b"\n")
+        if d.exists() and (d.name.startswith(ACTIVE_SLOT_PREFIX) or d.read_bytes() == raw):
             continue
-        shutil.copyfile(s, d)
+        d.write_bytes(raw)
         print("СИНХР %-36s <- %s" % (d.relative_to(out).as_posix(), s.relative_to(src).as_posix()))
 
 

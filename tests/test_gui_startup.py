@@ -46,7 +46,8 @@ def test_uac_relaunch_uses_gui_flag_and_preserves_quoted_arguments(monkeypatch, 
     shell = Mock(return_value=result)
     monkeypatch.setattr(sys, "argv", [r"C:\Программа с пробелами\Chimera.exe"])
     monkeypatch.setattr(paths, "IS_FROZEN", True)
-    monkeypatch.setattr(elevation.ctypes, "windll", SimpleNamespace(shell32=SimpleNamespace(ShellExecuteW=shell)))
+    monkeypatch.setattr(elevation, "sys", SimpleNamespace(platform="win32", argv=sys.argv, executable=sys.executable))
+    monkeypatch.setattr(elevation.ctypes, "windll", SimpleNamespace(shell32=SimpleNamespace(ShellExecuteW=shell)), raising=False)
     assert elevation.relaunch() is (result > 32)
     assert shell.call_args.args[3] == "--window"
     elevation.relaunch(["--browser", "--wait-ui-exit", "123"])

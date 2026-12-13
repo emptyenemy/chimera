@@ -83,7 +83,9 @@ def evaluate(data: dict) -> dict:
     elif data.get("winws_exe"):
         add(_check("zapret_bundle", "ok", "doctor.zapret_bundle.ok"))
 
-    if winws is None:
+    if str(data.get("os", "")).startswith("Linux"):
+        pass
+    elif winws is None:
         add(_check("windivert", "warn", "doctor.windivert.missing"))
     else:
         status = winws.get("windivert")

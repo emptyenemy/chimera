@@ -8,6 +8,7 @@
 
 import ctypes
 import os
+import shlex
 import sys
 from pathlib import Path
 
@@ -41,7 +42,7 @@ class Registry:
 
 def app_dir() -> Path:
     """Папка, где лежит chimera.exe (у собранной программы), либо корень репозитория."""
-    return Path(sys.executable).parent if paths.IS_FROZEN else Path(__file__).resolve().parent.parent.parent
+    return Path(paths.executable()).parent if paths.IS_FROZEN else Path(__file__).resolve().parent.parent.parent
 
 
 def _norm(p: str) -> str:
@@ -53,6 +54,11 @@ def _entries(value: str) -> list[str]:
 
 
 def contains(directory: Path, reg: Registry | None = None) -> bool:
+    if reg is None and sys.platform == "linux":
+        link = _linux_link()
+        if link.is_symlink():
+            return paths.IS_FROZEN and link.resolve() == (directory / "chimera").resolve()
+        return link.is_file() and link.read_text(encoding="utf-8", errors="replace") == _linux_script(directory)
     reg = reg or Registry()
     target = _norm(str(directory))
     return any(_norm(e) == target for e in _entries(reg.get()))
@@ -60,6 +66,18 @@ def contains(directory: Path, reg: Registry | None = None) -> bool:
 
 def add(directory: Path, reg: Registry | None = None) -> bool:
     """True — добавили, False — уже была."""
+    if reg is None and sys.platform == "linux":
+        if contains(directory):
+            return False
+        link = _linux_link()
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if paths.IS_FROZEN:
+            link.symlink_to(directory / "chimera")
+        else:
+            with link.open("x", encoding="utf-8") as stream:
+                stream.write(_linux_script(directory))
+            link.chmod(0o755)
+        return True
     reg = reg or Registry()
     if contains(directory, reg):
         return False
@@ -72,6 +90,11 @@ def add(directory: Path, reg: Registry | None = None) -> bool:
 
 def remove(directory: Path, reg: Registry | None = None) -> bool:
     """True — убрали, False — её и не было."""
+    if reg is None and sys.platform == "linux":
+        if not contains(directory):
+            return False
+        _linux_link().unlink()
+        return True
     reg = reg or Registry()
     target = _norm(str(directory))
     entries = _entries(reg.get())
@@ -81,3 +104,12 @@ def remove(directory: Path, reg: Registry | None = None) -> bool:
     reg.set(";".join(kept))
     reg.notify()
     return True
+
+
+def _linux_link() -> Path:
+    return Path.home() / ".local" / "bin" / "chimera"
+
+
+def _linux_script(directory: Path) -> str:
+    command = shlex.join([sys.executable, str(directory / "main.py")])
+    return f'#!/bin/sh\nexec {command} "$@"\n'

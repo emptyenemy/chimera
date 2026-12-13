@@ -2,6 +2,7 @@
 
 import json
 import sys
+import threading
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
@@ -53,6 +54,7 @@ def live(monkeypatch, tmp_path):
     a.push = lambda *args: events.append(("push", *args))
     a.hub = SimpleNamespace(poke=lambda *args: events.append(("poke", *args)))
     a.proxy = proxy_mod.ProxyManager.__new__(proxy_mod.ProxyManager)
+    a.proxy._lock = threading.RLock()
     a.proxy.config = {**deepcopy(proxy_mod.DEFAULTS), "link": LINK, "lists": ["discord"]}
     a.proxy.flag = False
     a.proxy.own = True
@@ -649,6 +651,7 @@ def test_compare_is_read_forwards_owner_and_cli_reports_failures(live, monkeypat
     ("proxy_set_lists", ([],), "proxy"),
     ("proxy_set_apps", (["Discord.exe"],), "proxy"),
     ("proxy_set_autostart", (True,), "proxy"),
+    ("proxy_set_tun_ipv6", (True,), "proxy"),
     ("proxy_set_mode", ("tun",), "proxy"),
     ("winws_set_lists", ([],), "winws"),
     ("winws_set_autostart", (True,), "winws"),

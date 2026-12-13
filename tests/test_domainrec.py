@@ -66,6 +66,7 @@ def test_names_are_normalised_before_comparison():
 
 
 def test_read_cache_parses_powershell_json(monkeypatch):
+    monkeypatch.setattr(domainrec, "sys", type("Windows", (), {"platform": "win32"}))
     class R:
         returncode, stderr = 0, ""
         stdout = '["A.Example.com","b.example.com","a.example.com"]'
@@ -74,6 +75,7 @@ def test_read_cache_parses_powershell_json(monkeypatch):
 
 
 def test_read_cache_handles_single_string_and_empty(monkeypatch):
+    monkeypatch.setattr(domainrec, "sys", type("Windows", (), {"platform": "win32"}))
     class One:
         returncode, stderr, stdout = 0, "", '"only.example.com"'
 

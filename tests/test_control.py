@@ -232,5 +232,6 @@ def test_relaunch_command_from_source_uses_main_py(monkeypatch):
 
 def test_relaunch_command_frozen_uses_the_exe(monkeypatch):
     monkeypatch.setattr(control.paths, "IS_FROZEN", True)
+    monkeypatch.setattr(control.paths, "executable", lambda: "Chimera")
     cmd = control.relaunch_command()
-    assert cmd == [control.sys.executable, "--window"]
+    assert cmd == ["Chimera", "--window"]

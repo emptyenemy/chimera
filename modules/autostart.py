@@ -41,7 +41,7 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def is_supported() -> bool:
-    return sys.platform == "win32"
+    return sys.platform in ("win32", "linux")
 
 
 def _current_user() -> str:
@@ -109,8 +109,28 @@ def _task_xml() -> str:
     )
 
 
+def _desktop_entry() -> Path:
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+    return config / "autostart" / "io.github.emptyenemy.chimera.desktop"
+
+
+def _desktop_entry_text() -> str:
+    # Exec uses Desktop Entry quoting, then the value itself is escaped a second time.
+    def quote(arg: str) -> str:
+        if any(char in arg for char in "\r\n"):
+            raise ValueError("Invalid newline in autostart command")
+        arg = re.sub(r'(["`$\\])', r'\\\1', arg).replace("%", "%%")
+        return '"' + arg.replace("\\", "\\\\") + '"'
+
+    command = [paths.executable()] if paths.IS_FROZEN else [sys.executable, str(MAIN_PY)]
+    exec_line = " ".join(quote(arg) for arg in command + ["--headless"])
+    return f"[Desktop Entry]\nType=Application\nName=Chimera\nExec={exec_line}\n"
+
+
 def is_enabled() -> bool:
     """Есть ли задача автозапуска в планировщике."""
+    if sys.platform == "linux":
+        return _desktop_entry().is_file()
     if not is_supported():
         return False
     r = subprocess.run(
@@ -122,6 +142,12 @@ def is_enabled() -> bool:
 
 def enable() -> None:
     """Создаёт (или пересоздаёт) задачу автозапуска. Нужны права администратора."""
+    if sys.platform == "linux":
+        from modules.fileutil import atomic_write_text
+        path = _desktop_entry()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write_text(path, _desktop_entry_text())
+        return
     xml = _task_xml()
     # schtasks /XML требует файл в UTF-16; пишем во временный и удаляем после
     fd, path = tempfile.mkstemp(suffix=".xml")
@@ -143,6 +169,9 @@ def enable() -> None:
 
 def disable() -> None:
     """Удаляет задачу автозапуска. Тихо игнорирует отсутствие задачи."""
+    if sys.platform == "linux":
+        _desktop_entry().unlink(missing_ok=True)
+        return
     r = subprocess.run(
         ["schtasks", "/Delete", "/TN", TASK_NAME, "/F"],
         capture_output=True, text=True, creationflags=_NO_WINDOW,
@@ -187,6 +216,11 @@ def refresh() -> bool:
     """
     if not is_supported():
         return False
+    if sys.platform == "linux":
+        if not is_enabled() or _desktop_entry().read_text(encoding="utf-8") == _desktop_entry_text():
+            return False
+        enable()
+        return True
     current = _registered_target()
     if current is None:
         return False

@@ -21,6 +21,8 @@ from modules.errors import ChimeraError, ChimeraFileNotFoundError, ChimeraValueE
 from modules.winws import filters, manager
 from ui import api as api_mod
 
+pytestmark = pytest.mark.usefixtures("windows_zapret")
+
 TLS = "tls_clienthello_www_google_com.bin"
 Z2_ALT = ["# name: ALT", "# order: 30",
           "--wf-tcp-out=80,443",

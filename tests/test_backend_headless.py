@@ -18,7 +18,7 @@ def test_background_host_serves_commands_until_quit(monkeypatch):
     listener = Mock()
     monkeypatch.setattr(instance, "listen", lambda on_signal: listener)
 
-    host = threading.Thread(target=backend_headless.run, daemon=True)
+    host = threading.Thread(target=backend_headless._run, daemon=True)
     host.start()
     assert started.wait(5)
     assert host.is_alive()

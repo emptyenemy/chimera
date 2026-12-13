@@ -85,6 +85,9 @@ python -m nuitka ^
     --include-data-files=strategies/assets=strategies/assets/=*.bin ^
     --include-data-files=modules/dns_providers.json=modules/dns_providers.json ^
     --include-data-files=assets/logo/chimera.ico=assets/logo/chimera.ico ^
+    --include-data-dir=assets/flowseal=assets/flowseal ^
+    --include-module=contextlib ^
+    --include-module=math ^
     --include-package=cryptography ^
     --include-package=certifi ^
     --include-package=httpx ^

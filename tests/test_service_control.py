@@ -17,7 +17,7 @@ def test_service_exposes_api_and_closes_discovery(monkeypatch, tmp_path):
     monkeypatch.setattr(service, "LOG_PATH", tmp_path / "service.log")
     monkeypatch.setattr(service, "is_supported", lambda: True)
     monkeypatch.setattr(service, "_create_mutex", lambda name: 1)
-    monkeypatch.setattr(service.ctypes, "get_last_error", lambda: 0)
+    monkeypatch.setattr(service.ctypes, "get_last_error", lambda: 0, raising=False)
     monkeypatch.setattr(service, "_create_event", lambda name: 2)
     monkeypatch.setattr(service, "_write_pid", lambda: None)
     monkeypatch.setattr(service, "_remove_pid", lambda: calls.append("pid-removed"))
@@ -77,7 +77,7 @@ def test_service_releases_handles_when_api_start_fails(monkeypatch, tmp_path):
     monkeypatch.setattr(service, "LOG_PATH", tmp_path / "service.log")
     monkeypatch.setattr(service, "is_supported", lambda: True)
     monkeypatch.setattr(service, "_create_mutex", lambda name: 1)
-    monkeypatch.setattr(service.ctypes, "get_last_error", lambda: 0)
+    monkeypatch.setattr(service.ctypes, "get_last_error", lambda: 0, raising=False)
     monkeypatch.setattr(service, "_create_event", lambda name: 2)
     monkeypatch.setattr(service, "_write_pid", lambda: None)
     monkeypatch.setattr(service, "_remove_pid", lambda: closed.append("pid"))
@@ -93,6 +93,7 @@ def test_service_releases_handles_when_api_start_fails(monkeypatch, tmp_path):
 
 
 def test_service_rotates_token_when_console_user_changes(monkeypatch):
+    monkeypatch.setattr(control, "sys", SimpleNamespace(platform="win32"))
     server = SimpleNamespace(port=1234, token="old-token")
     written = []
     monkeypatch.setattr(control, "_server", server)

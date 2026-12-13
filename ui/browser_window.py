@@ -2,7 +2,10 @@
 
 import ctypes
 import os
+import shutil
+import signal
 import subprocess
+import sys
 from ctypes import wintypes
 from pathlib import Path
 
@@ -10,6 +13,12 @@ from modules import paths
 
 
 def executable():
+    if sys.platform == "linux":
+        for name in ("chromium", "google-chrome-stable", "google-chrome", "microsoft-edge-stable", "brave"):
+            program = shutil.which(name)
+            if program:
+                return Path(program)
+        return None
     for root in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA")):
         if not root:
             continue
@@ -32,6 +41,12 @@ class BrowserWindow:
             port = os.environ.get("QTWEBENGINE_REMOTE_DEBUGGING")
             if port:
                 command.append(f"--remote-debugging-port={int(port)}")
+        if sys.platform == "linux":
+            if os.environ.get("DISPLAY") and not os.environ.get("WAYLAND_DISPLAY"):
+                command.append("--ozone-platform=x11")
+            self.process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                            start_new_session=True)
+            return
         from ui.windows_job import WindowsJob
         self.job = WindowsJob()
         self.process = None
@@ -47,9 +62,13 @@ class BrowserWindow:
             raise
 
     def pids(self):
+        if sys.platform == "linux":
+            return [self.process.pid] if self.running() else []
         return self.job.pids()
 
     def running(self):
+        if sys.platform == "linux":
+            return self.process.poll() is None
         return bool(self._windows())
 
     def _windows(self):
@@ -71,6 +90,8 @@ class BrowserWindow:
         return found
 
     def show(self):
+        if sys.platform == "linux":
+            return
         user = ctypes.windll.user32
         user.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
         user.SetForegroundWindow.argtypes = [wintypes.HWND]
@@ -79,6 +100,16 @@ class BrowserWindow:
             user.SetForegroundWindow(window)
 
     def close(self):
+        if sys.platform == "linux":
+            try:
+                os.killpg(self.process.pid, signal.SIGTERM)
+                self.process.wait(timeout=8)
+            except ProcessLookupError:
+                pass
+            except subprocess.TimeoutExpired:
+                os.killpg(self.process.pid, signal.SIGKILL)
+                self.process.wait(timeout=5)
+            return
         self.job.close()
         if self.process is not None:
             self.process.wait(timeout=15)

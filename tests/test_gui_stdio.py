@@ -1,7 +1,12 @@
+import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from modules import gui_stdio
+
+pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="Windows CRT handles")
 
 
 def test_valid_redirected_handles_are_preserved(monkeypatch):

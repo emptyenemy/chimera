@@ -1,3 +1,8 @@
 # cmd.exe mishandles goto/call :label in LF-only batch files — keep CRLF
 *.bat text eol=crlf
 *.cmd text eol=crlf
+
+# Preserve upstream license line endings and Markdown breaks.
+assets/flowseal/LICENSE.txt -text -whitespace
+*.rs text eol=lf
+*.sh text eol=lf

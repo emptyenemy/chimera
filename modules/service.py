@@ -411,6 +411,14 @@ def cli(argv: list[str]) -> int:
     sub.add_parser("run", help=_tr('msg.modules.service.run_the_background_service_called_by_task_schedu'))
     ns = parser.parse_args(argv)
 
+    if sys.platform == "linux":
+        from modules import service_linux
+        try:
+            return service_linux.cli(ns.cmd, getattr(ns, "dry_run", False))
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            print(error, file=sys.stderr)
+            return 1
+
     if not is_supported():
         print(_tr('msg.modules.service.service_mode_is_supported_only_on_windows'))
         return 1

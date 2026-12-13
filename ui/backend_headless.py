@@ -5,16 +5,38 @@
 управления (modules/control.py), `chimera stop` его гасит.
 """
 
+import sys
 import threading
 
 from ui.api import Api
 
 
 def run():
+    if sys.platform != "linux":
+        return _run()
+    import fcntl
+    import signal
+
+    from modules import paths
+
+    with paths.data_path("headless.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0
+        stop = threading.Event()
+        previous = signal.signal(signal.SIGTERM, lambda *_: stop.set())
+        try:
+            return _run(stop)
+        finally:
+            signal.signal(signal.SIGTERM, previous)
+
+
+def _run(stop=None):
     from modules import control, instance
 
     api = Api()
-    stop = threading.Event()
+    stop = stop or threading.Event()
     api.request_quit = stop.set
     listener = None
     try:
@@ -30,3 +52,4 @@ def run():
             listener.close()
         api.shutdown()
         control.stop_current()
+    return 0

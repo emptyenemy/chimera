@@ -9,7 +9,7 @@ from modules import domains
 from modules.errors import ChimeraValueError
 from modules.i18n import LazyMap, t
 
-REASONS = LazyMap(('stopped', 'external', 'local', 'all', 'app', 'list', 'default', 'pac_ipv6'),
+REASONS = LazyMap(('stopped', 'external', 'local', 'all', 'app', 'list', 'default', 'pac_ipv6', 'tun_ipv6'),
                   'msg.route.reason')
 WARNINGS = LazyMap(('pac', 'pac_ipv6', 'dns_unknown', 'app_unknown', 'app_case', 'dpi_scope',
                    'external_dpi', 'hosts_conflict', 'hosts_leftover', 'hosts_unreadable', 'list_unreadable'),
@@ -128,7 +128,9 @@ def explain(target, *, proxy_config, proxy_state, winws_config, winws_state, hos
     proxy_matches = [item for item in matches if item['proxy']]
     usable = [item for item in proxy_matches if mode != 'pac' or item['pac_supported']]
     apps = list(proxy_config.get('apps') or [])
-    if mode != 'pac' and addr is not None and non_public(addr):
+    if mode != 'pac' and addr is not None and addr.version == 6 and proxy_config.get('tun_ipv6') is True:
+        configured, rule = 'direct', 'tun_ipv6'
+    elif mode != 'pac' and addr is not None and non_public(addr):
         configured, rule = 'direct', 'local'
     elif mode == 'tun':
         configured, rule = 'proxy', 'all'

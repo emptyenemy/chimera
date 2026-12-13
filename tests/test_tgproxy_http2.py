@@ -37,7 +37,7 @@ def test_http2_setting_roundtrips_and_updates_core(tg):
         assert pc.cfproxy_h2_media is enabled
         assert pc.h2_enabled is enabled
         assert pc.pool_size > 0 and pc.dc_redirects == {2: "149.154.167.220", 4: "149.154.167.220"}
-    assert core.__version__ == "1.11.2"
+    assert core.__version__ == "1.12.0"
 
 
 @pytest.mark.parametrize("option", ["fallback_cfproxy", "disable_secure", "force_test_dc"])
@@ -115,7 +115,7 @@ def test_upstream_http2_pool_closes_between_event_loops(tg, monkeypatch):
             await asyncio.Event().wait()
 
         server = SimpleNamespace(sockets=[], close=Mock(), wait_closed=AsyncMock(), serve_forever=serving)
-        monkeypatch.setattr(asyncio, "start_server", AsyncMock(return_value=server))
+        monkeypatch.setattr(asyncio.get_running_loop(), "create_server", AsyncMock(return_value=server))
         await asyncio.wait_for(runner._run(stop_event=stop), 2)
         server.close.assert_called()
         assert runner.cf_h2_pool is None and runner._server_instance is None

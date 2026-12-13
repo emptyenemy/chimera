@@ -33,7 +33,8 @@ def _script(tmp_path, old_files, new_files):
 
 
 def _del(app: Path, rel: str) -> str:
-    return f'del /F /Q "{app / Path(rel)}" >nul 2>&1'
+    windows_rel = rel.replace("/", "\\")
+    return f'del /F /Q "{app / windows_rel}" >nul 2>&1'
 
 
 def test_component_folders_of_old_manifest_are_not_deleted(tmp_path):

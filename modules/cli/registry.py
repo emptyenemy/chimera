@@ -292,6 +292,7 @@ ACTIONS: tuple[Action, ...] = (
        ("chimera proxy apps Discord.exe chrome.exe",)),
     _a("proxy", "apps-running", "proxy_apps_snapshot", examples=("chimera proxy apps-running",)),
     _a("proxy", "autostart", "proxy_set_autostart", (ONOFF,), APP, ("chimera proxy autostart on",)),
+    _a("proxy", "ipv6", "proxy_set_tun_ipv6", (ONOFF,), SYSTEM, ("chimera proxy ipv6 on",)),
     _a("proxy", "core-download", "proxy_download_core", level=APP, examples=("chimera proxy core-download",)),
 
     # --- Telegram-прокси --------------------------------------------------------------

@@ -19,6 +19,7 @@ from contextlib import nullcontext
 import os
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -31,7 +32,8 @@ from .resolver import resolve_domains, timed_resolve
 
 STATE_PATH = paths.data_path("hosts.json")
 paths.migrate(Path(__file__).parent / "state.json", STATE_PATH)  # разовый перенос со старого места
-HOSTS_PATH = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "drivers" / "etc" / "hosts"
+HOSTS_PATH = (Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "drivers" / "etc" / "hosts"
+              if sys.platform == "win32" else Path("/etc/hosts"))
 
 BEGIN_MARK = "# >>> chimera-hosts >>>"
 END_MARK = "# <<< chimera-hosts <<<"
@@ -70,6 +72,8 @@ PING_TIMEOUT = 2.0
 
 
 def is_admin() -> bool:
+    if sys.platform != "win32":
+        return os.geteuid() == 0
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
@@ -300,8 +304,9 @@ class HostsManager:
                 if attempt == WRITE_RETRIES - 1:
                     raise ChimeraPermissionError("err.hosts.manager.busy") from None
                 time.sleep(WRITE_PAUSE * (attempt + 1))
-        subprocess.run(["ipconfig", "/flushdns"], capture_output=True,
-                       creationflags=subprocess.CREATE_NO_WINDOW)
+        if sys.platform == "win32":
+            subprocess.run(["ipconfig", "/flushdns"], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
 
     def _is_applied(self) -> bool:
         return self.hosts_path.exists() and BEGIN_MARK in self._read_hosts()

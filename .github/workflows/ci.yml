@@ -42,7 +42,7 @@ jobs:
       # они проверяют, что бандл лежит там, куда его ждут движки окна.
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
+          node-version: "26"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -112,7 +112,7 @@ jobs:
       - name: Оформление — нативное окно WebView2
         run: python tools/smoke_native_appearance.py
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: appearance-check

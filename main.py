@@ -18,6 +18,8 @@ def load_config() -> dict:
 
 
 def is_admin() -> bool:
+    if sys.platform == "linux":
+        return os.geteuid() == 0
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
@@ -42,6 +44,9 @@ def main() -> int:
     from modules.cli import entry
     from modules.version import FLAVOR
     argv = sys.argv[1:]
+    if sys.platform == "linux" and argv == ["--headless"]:
+        from ui.backend_headless import run
+        return run()
     if entry.opens_tui(argv, frozen=paths.IS_FROZEN, flavor=FLAVOR) and not entry.has_console():
         return entry.open_tui_console()
     if entry.route(argv, frozen=paths.IS_FROZEN, console=entry.has_console()) == "cli":

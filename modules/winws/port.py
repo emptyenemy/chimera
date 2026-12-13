@@ -160,9 +160,9 @@ class PortError(ValueError):
     """Опция или значение winws1, которое транслятор не умеет перевести точно."""
 
 
-_EXE = re.compile(r'winws\.exe"?', re.I)
+_EXE = re.compile(r'winws2?\.exe"?', re.I)
 # строка запуска: за именем exe идут аргументы или перенос ^ (а не, скажем, `taskkill /IM winws.exe`)
-_EXE_CALL = re.compile(r'winws\.exe"?\s*(?:\^\s*$|--)', re.I)
+_EXE_CALL = re.compile(r'winws2?\.exe"?\s*(?:\^\s*$|--)', re.I)
 
 
 def extract_cmd(text: str) -> str:
@@ -177,9 +177,10 @@ def extract_cmd(text: str) -> str:
         cont = line.endswith("^")
         if cont:
             line = line[:-1]
-        buf.append(line)
+        if cont or line.strip():
+            buf.append(line)
         i += 1
-        if not cont:
+        if not cont and line.strip():
             break
     cmd = _EXE.split(" ".join(buf), 1)[1]
     return cmd.replace("^", "")  # ^! -> ! (батч-экранирование)
@@ -693,14 +694,45 @@ def parse_bat(text: str) -> list[str]:
     считается аргументами (переносы строк и ^ допустимы). %BIN% -> {ASSETS}/,
     %LISTS% -> {LISTS}/, игровые %GameFilterTCP%/%GameFilterUDP% -> плейсхолдеры,
     прочие %VAR% — PortError. Кавычки снимаются."""
-    if re.search(r"winws\.exe", text, re.I):
+    if re.search(r"winws2?\.exe", text, re.I):
         cmd = extract_cmd(text)
     else:
         cmd = " ".join(ln.rstrip().removesuffix("^") for ln in text.splitlines()).replace("^", "")
     toks = tokenize(cmd)
     if not toks:
         raise PortError("в стратегии нет аргументов winws")
+    if re.search(r"winws2\.exe",text,re.I) or any(t.startswith("--lua-") for t in toks):
+        return native_args(toks)
     return winws1_args(toks)
+
+
+def native_args(tokens: list[str]) -> list[str]:
+    """Flowseal 2.0 publishes native profiles. Only named, bundled Lua helpers are allowed."""
+    import json
+    from pathlib import Path
+    data = json.loads((Path(__file__).resolve().parents[2] / "assets/flowseal/profiles.json").read_text(encoding="utf-8"))
+    result = []
+    cmd = " ".join(tokens)
+    for arg in tokens:
+        if arg == "%YoutubeWSOptions%":
+            result.extend(data["options"])
+        elif arg == "%YoutubeWSProfile%":
+            result.extend(data["profile"] + data["modes"]["ws-disorder"] + ["--new"])
+        elif arg == "--lua-init=@%LUA%blobs.lua":
+            result.extend(f"--blob={k}:@{{ASSETS}}/{v}" for k, v in sorted(data["blobs"].items()) if f"={k}" in cmd)
+        elif arg == "--lua-init=zero256=string.rep(string.char(0),256)":
+            result.append("--blob=zero256:0x" + "00"*256)
+        elif arg == "--lua-init=@%LUA%quic-upgrade.lua":
+            result.append("--lua-init=@{FLOWSEAL}/quic-upgrade.lua")
+        elif arg.startswith(("--wf-tcp-out=", "--wf-udp-out=")):
+            result.append(arg.replace(",%GameFilterTCP%", "{GAME_TCP_WF}").replace(",%GameFilterUDP%", "{GAME_UDP_WF}"))
+        else:
+            if arg.startswith("--lua-init=") and arg not in ("--lua-init=@%LUA%zapret-lib.lua", "--lua-init=@%LUA%zapret-antidpi.lua"):
+                raise PortError("Неизвестный модуль Lua")
+            result.extend(winws1_args([arg.replace("%LUA%", "{WINWS}/lua/")]))
+    if any("%" in arg for arg in result):
+        raise PortError("Неизвестная переменная Flowseal")
+    return result
 
 
 def translate(lines: list[str]) -> list[str]:

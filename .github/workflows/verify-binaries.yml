@@ -30,8 +30,8 @@ jobs:
           python-version: "3.13"
       - uses: actions/setup-node@v7
         with:
-          node-version: "22"
-      - uses: actions/download-artifact@v7
+          node-version: "26"
+      - uses: actions/download-artifact@v8
         with:
           name: release-web
           run-id: ${{ inputs.run_id }}
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.13"
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: release-qt
           run-id: ${{ inputs.run_id }}
