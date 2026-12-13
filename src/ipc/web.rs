@@ -170,7 +170,11 @@ fn dispatch(ctx: &Context, method: &str, mut args: Vec<Value>, access: Access) -
         "hub_refresh" => return snapshot(ctx, args.first(), access),
         "hub_watch" => return Ok(Value::Null),
         "app_info" => {
-            let mut app = run(ctx, &["status"])?["app"].take();
+            let mut app = if crate::host::remote_desktop() {
+                run(ctx, &["status"])?["app"].take()
+            } else {
+                diagnostics::app_info(ctx)
+            };
             app["ui_backends"] = json!(["tauri"]);
             app["flavor"] = json!("tauri");
             app["remote"] = json!(access != Access::Local);

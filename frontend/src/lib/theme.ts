@@ -73,13 +73,17 @@ export async function initTheme(): Promise<void> {
     onPush("appearanceChanged", () => {
       if (!pending) void refresh()
     })
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) void refresh()
+    })
     window.setInterval(() => {
+      if (document.hidden) return
       if (
         state?.settings.theme === "system" ||
         state?.settings.appearance.accent_source === "windows"
       )
         void refresh()
-    }, 1500)
+    }, 10000)
     void api<{ update_check?: boolean }>("config_read")
       .then((config) => config.update_check === false || document.querySelector('meta[name="chimera-lan"]')
         ? { updated: false }

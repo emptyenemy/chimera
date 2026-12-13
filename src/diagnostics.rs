@@ -55,15 +55,18 @@ fn state(ctx: &Context, group: &str) -> Result<Value> {
     }
 }
 
-fn status(ctx: &Context) -> Value {
-    // One bad state file must not hide the rest of the dashboard.
-    let mut result = json!({"app":{
+pub(crate) fn app_info(ctx: &Context) -> Value {
+    json!({
         "admin":crate::is_admin(), "version":env!("CARGO_PKG_VERSION"),
         "service_running":crate::system::service_status(ctx).ok().and_then(|v|v["running"].as_bool()),
         "frozen":true,"flavor":if cfg!(feature="desktop"){"desktop"}else{"cli"},
         "window_pids":if crate::host::WINDOW_DRAWN.load(std::sync::atomic::Ordering::Acquire){vec![std::process::id()]}else{vec![]},
         "ui_backends":if cfg!(feature="desktop"){vec!["tauri","headless"]}else{vec!["headless"]}
-    }});
+    })
+}
+
+fn status(ctx: &Context) -> Value {
+    let mut result = json!({"app":app_info(ctx)});
     for group in ["winws", "proxy", "tg", "hosts"] {
         let mut data = state(ctx, group).unwrap_or_else(|e| json!({"error":mask(&e.to_string())}));
         if group == "winws"

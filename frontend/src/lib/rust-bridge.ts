@@ -38,6 +38,9 @@ export async function connectRust(bridge: BridgeApi) {
   let next = 0
   let running = false
   let dirty = false
+  let interval = 1600
+  let previous = ""
+  const requested = new Set<string>()
   let lang: string | undefined
   const send = async (method: string, args: unknown[]): Promise<Reply> => {
     const request = { method, args, lang }
@@ -72,17 +75,31 @@ export async function connectRust(bridge: BridgeApi) {
     }
     if (document.hidden || stopped) return
     running = true
+    const keys = [...(requested.size ? requested : watched)]
+    requested.clear()
+    const ts = Date.now() / 1000
     try {
-      const result = await send("hub_refresh", [[...watched]])
+      const result = await send("hub_refresh", [keys])
       if (!result.ok) throw new Error(result.error)
       const snap = result.data as Snapshot
-      for (const k of watched)
+      const active =
+        (snap.autotune as { active?: { phase?: string } })?.active?.phase ===
+        "running"
+      const fingerprint = JSON.stringify(snap)
+      interval =
+        active || watched.has("tgStats")
+          ? 1000
+          : previous === fingerprint
+            ? Math.min(10000, interval * 2)
+            : 1800
+      previous = fingerprint
+      for (const k of keys)
         if (k in snap || snap._errors?.[k]) {
           deliverPush("hub", {
             key: k,
             data: snap[k],
             error: snap._errors?.[k],
-            ts: Date.now(),
+            ts,
           })
         }
       document.documentElement.removeAttribute("data-disconnected")
@@ -91,7 +108,7 @@ export async function connectRust(bridge: BridgeApi) {
         document.documentElement.setAttribute("data-disconnected", "true")
     } finally {
       running = false
-      schedule(dirty ? 40 : 2000)
+      schedule(dirty || requested.size ? 40 : interval)
       dirty = false
     }
   }
@@ -106,6 +123,7 @@ export async function connectRust(bridge: BridgeApi) {
       return '{"ok":true}'
     }
     if (method === "hub_refresh") {
+      if (Array.isArray(args[0])) for (const key of args[0]) requested.add(key)
       schedule(0)
       return '{"ok":true}'
     }
@@ -122,7 +140,7 @@ export async function connectRust(bridge: BridgeApi) {
         )
       }
       if (
-        !/(_state|_status|_stats|_log|_read|_get|_list|_all|_index|_preview)$/.test(
+        !/(_state|_status|_stats|_log|_read|_get|_list|_find|_all|_index|_preview)$/.test(
           method
         )
       )
