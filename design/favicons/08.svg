@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+<title>Дом</title>
+<rect width="32" height="32" fill="#000"/>
+<path fill="#fff" d="M1 13L16 1L31 13L29 16L16 6L3 16Z"/>
+<path fill="#fff" d="M16 10C11 10 7 14 7 19Q7 24 3 27C6 29 11 29 14 27Q10 24 10 19Q14 17 16 14Q18 17 22 19Q22 24 18 27C21 29 26 29 29 27Q25 24 25 19C25 14 21 10 16 10Z"/>
+<path fill="#fff" d="M10 20Q12 21.5 15 20Q13.5 25 10 22ZM22 20Q20 21.5 17 20Q18.5 25 22 22ZM12 25Q16 28 20 25Q18 30 16 31Q14 30 12 25Z"/>
+</svg>

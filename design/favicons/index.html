@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chimera · Выбор значка</title>
+<link id="tab" rel="icon" type="image/svg+xml" href="06.svg">
+<style>
+*{box-sizing:border-box} :root{background:#101010;color:#fafafa;font:16px/1.45 Inter,system-ui,sans-serif;color-scheme:dark}
+body{margin:0 auto;width:min(1180px,94%);padding:30px 0}
+header,footer,.tab,.legend,.bar{display:flex;align-items:center;gap:12px}
+header,footer,.bar{justify-content:space-between}
+header{margin-bottom:20px;align-items:flex-end;flex-wrap:wrap}
+h1{font-size:clamp(23px,3vw,34px);line-height:1.2;letter-spacing:-.04em;margin:4px 0 6px;font-weight:620}
+p{margin:0;font-size:14px;color:#b5b5b5}
+small,.num,.sizes span{color:#aaa;font:12px ui-monospace,monospace}
+small{letter-spacing:.13em}
+main{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+button,a{font:inherit;color:inherit;cursor:pointer}
+button{border:0;background:none;padding:0}
+button:focus-visible,a:focus-visible{outline:2px solid white;outline-offset:3px}
+.card{background:#000;border-radius:16px;border:1px solid #333;position:relative;min-width:0;display:block;text-align:left;overflow:hidden}
+.card:hover{border-color:#818181}
+.card[aria-pressed=true]{border-color:#fff;box-shadow:0 0 0 1px #fff}
+.card[aria-pressed=true] .dot{background:white;box-shadow:inset 0 0 0 3px #000;border-color:#fff}
+.bar{margin:16px 18px;font-size:16px;font-weight:550;letter-spacing:-.02em}
+.dot{width:15px;height:15px;border-radius:50%;border:1px solid #555}
+.num{margin-right:9px}
+.big{margin:0 auto 18px;display:block;max-width:60%;height:auto}
+.sizes{display:flex;justify-content:space-evenly;align-items:end;border-top:1px solid #232323;padding:14px 0 12px}
+.sizes span{display:grid;gap:8px;justify-items:center;min-width:32px}
+.sizes img,.tab img{display:block}
+.tab{padding:10px 12px;min-width:216px;background:#282828;color:#eee;font-size:13px;border-radius:10px}
+.tab strong{margin-left:auto;color:#999;font-weight:400}
+.legend{gap:16px}a{text-decoration:none;border:1px solid #555;border-radius:9px;padding:8px 14px;font-size:14px}a:hover{border-color:white}
+footer{padding-top:18px;flex-wrap:wrap}
+#selected{font-weight:550;font-size:15px}
+kbd{font:12px ui-monospace,monospace;color:#ddd;padding:2px 6px;border-radius:5px;border:1px solid #555}
+@media(min-width:1051px) and (max-height:840px){body{padding:18px 0}.big{width:112px}.bar{margin:12px 16px}.sizes{padding:10px 0}.sizes span{gap:6px}header{margin-bottom:16px}}
+@media(max-width:1050px){main{grid-template-columns:repeat(2,1fr)}.big{width:114px}header{align-items:flex-start}}
+@media(max-width:540px){main{gap:8px}.big{width:96px}.sizes span{min-width:22px;font-size:10px}.bar{margin:12px 9px;font-size:13px}.num{font-size:11px;margin-right:5px}.dot{width:12px;height:12px}body{padding-top:15px}header{margin-bottom:14px}.tab{min-width:0;flex:1}.legend{width:100%;gap:8px}.shortcut{display:none}footer{position:sticky;bottom:0;background:#101010;padding-bottom:12px}}
+</style>
+</head>
+<body>
+<header>
+<div><small>CHIMERA / 01—08</small><h1>Хранительница сети</h1>
+<p>Выбери знак, чтобы увидеть его на вкладке. Под каждым рисунком — реальные размеры в пикселях.</p></div>
+<div class="legend"><div class="tab"><img id="icon" width="16" height="16" alt="" src="06.svg"><span>Chimera</span><strong aria-hidden="true">×</strong></div></div>
+</header>
+<main aria-label="Варианты фавиконки"></main>
+<footer><span id="selected" aria-live="polite"></span><p class="shortcut">Для сравнения нажимай <kbd>1</kbd> — <kbd>8</kbd> или <kbd>←</kbd> <kbd>→</kbd></p><a id="download" href="06.svg" download>Скачать SVG ↓</a></footer>
+<script>
+const names=['Нимб','Крылья','Щит','Хранительница','Сигнал','Химера','Серафим','Дом'];
+const num=i=>String(i+1).padStart(2,'0');
+const src=i=>num(i)+'.svg';
+const cards=names.map((name,i)=>{
+ const b=document.createElement('button');b.type='button';b.className='card';
+ b.innerHTML='<span class="bar"><span><span class="num">'+num(i)+'</span>'+name+'</span><span class="dot"></span></span><img class="big" width="148" height="148" alt="" src="'+src(i)+'"><span class="sizes">'+[16,20,24,32].map(s=>'<span><img width="'+s+'" height="'+s+'" src="'+src(i)+'" alt="">'+s+'</span>').join('')+'</span>';
+ b.onclick=()=>select(i);document.querySelector('main').append(b);return b
+});
+let current=0;
+function select(i){
+ current=(i+names.length)%names.length;
+ cards.forEach((card,j)=>card.setAttribute('aria-pressed',j===current));
+ const title=num(current)+' · '+names[current];
+ document.title=title+' — Chimera';
+ document.getElementById('tab').href=src(current);
+ document.getElementById('icon').src=src(current);
+ document.getElementById('selected').textContent=title;
+ const a=document.getElementById('download');a.href=src(current);a.download='chimera-'+num(current)+'.svg';
+ if(window.location.protocol!=='file:')history.replaceState(null,'','#'+num(current))
+}
+document.addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey)return;
+ if(/^[1-8]$/.test(e.key))select(Number(e.key)-1);
+ else if(e.key==='ArrowRight'||e.key==='ArrowLeft')select(current+(e.key==='ArrowRight'?1:-1));else return;
+ e.preventDefault();cards[current].focus({preventScroll:true});cards[current].scrollIntoView({block:'nearest'});
+});
+select(/^(0?[1-8])$/.test(location.hash.slice(1))?Number(location.hash.slice(1))-1:5)
+</script>
+</body></html>

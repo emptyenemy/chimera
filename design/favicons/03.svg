@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+<title>Щит</title>
+<rect width="32" height="32" fill="#000"/>
+<path fill="#fff" fill-rule="evenodd" d="M16 1Q22 5 29 6V13C29 21 24 27 16 31C8 27 3 21 3 13V6Q10 5 16 1ZM16 5Q12 8 7 9V16C7 20 9 22 11 23C9.4 20 9 18 9 14Q13 13 16 9Q19 13 23 14C23 18 22.6 20 21 23C23 22 25 20 25 16V9Q20 8 16 5Z"/>
+<path d="M10 16Q12 17.8 15 16Q13 21.4 10 18ZM22 16Q20 17.8 17 16Q19 21.4 22 18ZM13 23Q16 24 19 23L16 26Z"/>
+</svg>

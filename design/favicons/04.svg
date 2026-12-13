@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+<title>Хранительница</title>
+<rect width="32" height="32" fill="#000"/>
+<path fill="#fff" d="M4 13Q5 4 15 4C24 4 23 11 30 9Q29 13.6 23 15Q26 16 30 14C28 19 24 20.5 21 20Q23 22 28 21C24 26 17 25 14 31C13 26 16 24 16 21C17 16 14 12 11 10Q9 13 4 13Z"/>
+<path fill="#fff" d="M11 12C16 16.5 15 24 10 29L10 25Q5 26 5 22L2 21Q5 17 5 15Q9 15 11 12Z"/>
+<path d="M5 16.5Q8 18 12 16Q9 21.5 5 18Z"/>
+<path fill="#fff" d="M4 8C1 6 3.5 2 11 1C16 .3 20 1 22 3Q13 1 6 5Q4 6 4 8Z"/>
+</svg>
