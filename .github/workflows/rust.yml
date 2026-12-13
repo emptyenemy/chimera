@@ -41,7 +41,7 @@ jobs:
       - run: npm ci --prefix frontend
       - run: npm --prefix frontend run build
       - run: cargo fmt --all -- --check
-      - run: cargo test --locked --all-targets
+      - run: cargo test --locked --release --all-targets
       - run: cargo check --locked --no-default-features
       - run: cargo run --locked --release --example package
       - if: runner.os == 'macOS'
