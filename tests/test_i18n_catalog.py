@@ -2,6 +2,7 @@
 или забытого ключа, ни одного кода ошибки вне каталога."""
 
 import ast
+import json
 import re
 from pathlib import Path
 
@@ -46,7 +47,6 @@ def test_catalogs_are_flat_nonempty_strings():
 
 def test_catalog_files_are_sorted_flat_json():
     """Ключи по алфавиту: правки двух авторов не спорят за место, а diff читается."""
-    import json
     for lang in ("ru", "en"):
         text = (ROOT / "modules" / "locales" / f"{lang}.json").read_text(encoding="utf-8")
         keys = list(json.loads(text))
@@ -145,6 +145,14 @@ def _dynamic_families() -> set:
             if not x.name.isascii():
                 keys.add(f"cli.argname.{x.slug}")
             keys.add(f"cli.cmd.{a.key}.arg.{x.slug}")
+    # Обе реализации команд используют общие каталоги переводов.
+    for action in json.loads((ROOT / "src" / "commands.json").read_text(encoding="utf-8")):
+        command = ".".join(filter(None, (action["group"], action["name"])))
+        keys |= {f"cli.cmd.{command}.summary", f"cli.cmd.{command}.ui"}
+        for arg in action["args"]:
+            keys.add(f"cli.cmd.{command}.arg.{arg['slug']}")
+            if not arg["name"].isascii():
+                keys.add(f"cli.argname.{arg['slug']}")
     for c in helptext.EXIT_CODE_VALUES:
         keys.add(f"cli.exit.{c}")
     keys |= {f"docs.layout.{slug}" for slug, *_ in docs.LAYOUT_ITEMS}

@@ -36,33 +36,6 @@ impl Context {
         }
     }
     pub fn tr(&self, key: &str) -> String {
-        match key {
-            "cli.cmd.winws.youtube-ws.summary" => {
-                return if self.lang == "ru" {
-                    "Выбрать режим YouTube WS для профилей Flowseal 2.0."
-                } else {
-                    "Select the YouTube WS mode for Flowseal 2.0 profiles."
-                }
-                .into();
-            }
-            "cli.cmd.winws.youtube-ws.ui" => {
-                return if self.lang == "ru" {
-                    "Стратегии → YouTube WS"
-                } else {
-                    "Strategies → YouTube WS"
-                }
-                .into();
-            }
-            "cli.cmd.winws.youtube-ws.arg.mode" => {
-                return if self.lang == "ru" {
-                    "Выбрать режим YouTube WS для профилей Flowseal 2.0."
-                } else {
-                    "Select the YouTube WS mode for Flowseal 2.0 profiles."
-                }
-                .into();
-            }
-            _ => (),
-        }
         static RU: LazyLock<Value> = LazyLock::new(|| {
             serde_json::from_str(include_str!("../modules/locales/ru.json")).expect("ru.json")
         });
