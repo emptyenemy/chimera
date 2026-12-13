@@ -18,7 +18,7 @@ arch=$(rustc -vV | awk '/^host:/{print $2}' | cut -d- -f1)
 ditto -x -k "target/dist/Chimera-$version-rust-macos-$arch.zip" "$resources"
 mv "$resources/chimera" "$contents/MacOS/chimera"
 chmod +x "$contents/MacOS/chimera"
-lipo -verify_arch arm64 "$contents/MacOS/chimera"
+lipo "$contents/MacOS/chimera" -verify_arch arm64
 for size in 16 32 128 256 512; do
     for scale in 1 2; do
         suffix=""
