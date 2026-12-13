@@ -202,7 +202,7 @@ function EngineCard({ st }: { st: WinwsFull | undefined }) {
             disabled={switching}
             onValueChange={(v) => v[0] && void change(v[0] as Engine)}
           >
-            {ENGINES.map((e) => (
+            {ENGINES.filter((e) => !st.engines || e in st.engines).map((e) => (
               <Segment key={e} value={e} data-testid={`strat-engine-${e}`}>
                 {e}
               </Segment>
@@ -211,6 +211,18 @@ function EngineCard({ st }: { st: WinwsFull | undefined }) {
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-1.5">
+        {st.youtube_ws && (engine === "zapret2" || (st.engines && !("zapret2" in st.engines))) && (
+          <label className="flex items-center justify-between gap-2 text-sm">
+            YouTube WS
+            <select className="rounded-md border bg-background px-2 py-1" value={st.youtube_ws}
+              onChange={(event) => {
+                const mode = event.target.value
+                void optimistic("winws", { youtube_ws: mode }, () => api("winws_set_youtube_ws", mode), { errorTitle: t("strat.engine.failed") }).catch(() => {})
+              }}>
+              {["ws-disorder", "ws-disorder2", "ws-fake", "disabled"].map((mode) => <option key={mode}>{mode}</option>)}
+            </select>
+          </label>
+        )}
         <FieldDescription>{t("strat.engine.desc")}</FieldDescription>
         <FieldDescription data-testid="strat-engine-note" data-installed={installed ? "true" : "false"}>
           {t(installed ? "strat.engine.installed" : "strat.engine.willDownload", { engine })}

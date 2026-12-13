@@ -15,7 +15,7 @@ const isLoopback = (h: unknown) => ["", "127.0.0.1", "localhost", "::1"].include
 
 // Чёрные модули на белом фоне в любой теме: на тёмном фоне камера код не считает,
 // поэтому цвета здесь заданы прямо в SVG, а не токенами темы.
-function QrCode({ text }: { text: string }) {
+export function QrCode({ text, label }: { text: string; label?: string }) {
   const { size, path } = useMemo(() => {
     const qr = qrcode(0, "M")
     qr.addData(text)
@@ -31,7 +31,7 @@ function QrCode({ text }: { text: string }) {
       data-testid="tg-qr-svg"
       viewBox={`0 0 ${size} ${size}`}
       role="img"
-      aria-label={t("tg.qr.label")}
+      aria-label={label ?? t("tg.qr.label")}
       shapeRendering="crispEdges"
       className="block w-[280px] max-w-full overflow-hidden rounded-xl"
     >

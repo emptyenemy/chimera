@@ -177,3 +177,14 @@ html.sb-resizing * {
   cursor: col-resize !important;
   user-select: none;
 }
+
+html[data-disconnected] body::before {
+  content: "Связь с Chimera потеряна · Connection lost";
+  z-index: 9999;
+  position: fixed;
+  inset: 0 0 auto;
+  padding: .6rem;
+  background: #482229;
+  color: #fff;
+  text-align: center;
+}

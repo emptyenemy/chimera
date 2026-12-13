@@ -80,7 +80,10 @@ export async function initTheme(): Promise<void> {
       )
         void refresh()
     }, 1500)
-    void api<{ updated: boolean; state: AppearanceState }>("appearance_refresh")
+    void api<{ update_check?: boolean }>("config_read")
+      .then((config) => config.update_check === false || document.querySelector('meta[name="chimera-lan"]')
+        ? { updated: false }
+        : api<{ updated: boolean }>("appearance_refresh"))
       .then((reply) => {
         if (reply.updated && !pending) void refresh()
       })

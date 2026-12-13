@@ -31,6 +31,7 @@ export interface WinwsFull {
   all_lists?: string[]
   windivert?: string | null
   strategies?: Strategy[]
+  youtube_ws?: string
   engine?: Engine
   /** Скачан ли движок: недостающий докачивается при первом запуске. */
   engines?: Partial<Record<Engine, boolean>>

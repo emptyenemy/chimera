@@ -7,6 +7,7 @@ import { defineConfig } from "vite"
 // base "./" — пути в бандле относительные, страница открывается и с file://, и по http.
 export default defineConfig({
   base: "./",
+  server: { host: "127.0.0.1", port: 1420, strictPort: true },
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

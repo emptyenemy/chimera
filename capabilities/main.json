@@ -1,0 +1,6 @@
+{
+  "identifier":"main",
+  "description":"Local Chimera webview. No shell, filesystem, native network or remote origins.",
+  "windows":["main"],
+  "permissions":[]
+}

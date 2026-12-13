@@ -216,7 +216,7 @@ export function AppSidebar() {
       <SidebarFooter className="border-t border-sidebar-border">
         <div data-testid="sidebar-status" className="flex flex-col gap-0.5">
           <StatusRow testId="sidebar-status-guard" tone={status.guard ? "on" : "off"} text={state} />
-          {app?.admin === false && <ElevateButton />}
+          {app?.admin === false && app.flavor !== "tauri" && <ElevateButton />}
         </div>
       </SidebarFooter>
     </Sidebar>

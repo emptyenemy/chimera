@@ -94,6 +94,8 @@
   "tg.adv.disable_secure.hint": "Use port 80 for CF proxy/worker instead of a secure connection (--no-secure)",
   "tg.adv.fallback_cfproxy": "Cloudflare fallback",
   "tg.adv.fallback_cfproxy.hint": "Route through CF domains if a direct Telegram connection fails",
+  "tg.adv.cfproxy_http_fallback": "HTTP fallback",
+  "tg.adv.cfproxy_http_fallback.hint": "Allow HTTP without TLS if a secure CF proxy connection fails.",
   "tg.adv.cfproxy_h2_media": "Media over HTTP/2",
   "tg.adv.cfproxy_h2_media.hint": "Multiplex media and file downloads through Cloudflare in one connection. Requires CF fallback and a secure connection; test DCs are unsupported.",
   "tg.adv.proxy_protocol": "PROXY protocol",

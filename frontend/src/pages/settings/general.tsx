@@ -122,6 +122,7 @@ export function GeneralCard() {
                 onCheckedChange={(v) => void setConfig("close_to_tray", v)}
               />
             </SettingRow>
+            {app?.flavor !== "tauri" && <>
             <SettingRow id="set-elevate" title={t("settings.elevate.title")} hint={t("settings.elevate.hint")}>
               <Switch
                 id="set-elevate"
@@ -147,6 +148,7 @@ export function GeneralCard() {
                 ))}
               </ToggleGroup>
             </SettingRow>
+            </>}
           </FieldGroup>
         )}
       </CardContent>

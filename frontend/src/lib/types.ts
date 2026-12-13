@@ -35,6 +35,8 @@ export interface HostsState {
 }
 
 export interface AppInfo {
+  flavor?: string
+  remote?: boolean
   admin?: boolean
   version?: string
   service_running?: boolean

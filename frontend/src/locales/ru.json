@@ -94,6 +94,8 @@
   "tg.adv.disable_secure.hint": "Порт 80 для CF-proxy/worker вместо защищённого соединения (--no-secure)",
   "tg.adv.fallback_cfproxy": "Фолбэк через Cloudflare",
   "tg.adv.fallback_cfproxy.hint": "Если прямое соединение с Telegram не проходит — заворачивать через CF-домены",
+  "tg.adv.cfproxy_http_fallback": "Резервный HTTP",
+  "tg.adv.cfproxy_http_fallback.hint": "Разрешить HTTP без TLS, если защищённое подключение к CF-прокси недоступно.",
   "tg.adv.cfproxy_h2_media": "Медиа через HTTP/2",
   "tg.adv.cfproxy_h2_media.hint": "Объединять загрузку медиа и файлов через Cloudflare в один поток. Нужны CF-фолбэк и защищённое соединение; тестовые DC не поддерживаются.",
   "tg.adv.proxy_protocol": "PROXY protocol",

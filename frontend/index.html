@@ -5,14 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Chimera</title>
     <link rel="icon" type="image/svg+xml" href="./logo.svg" />
-    <script>
-      /* Тема до первой отрисовки. Класс dark и data-theme ставит Python-часть (ui/theme.py);
-         если их нет (запуск npm run dev, старый бэкенд), по умолчанию тёмная. */
-      try {
-        var root = document.documentElement
-        if (!root.dataset.theme && !root.classList.contains("light")) root.classList.add("dark")
-      } catch (e) {}
-    </script>
+    <script src="./theme-init.js"></script>
     <script src="./qwebchannel.js"></script>
   </head>
   <body>

@@ -77,3 +77,6 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# Local Tauri schemas
+/gen/schemas/

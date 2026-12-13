@@ -4,6 +4,8 @@
 
 import { useEffect, useState } from "react"
 
+import { NetworkCard } from "@/pages/settings/network"
+import { desktop, companion } from "@/lib/rust-bridge"
 import { Page } from "@/components/app/page"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { t } from "@/lib/i18n"
@@ -37,6 +39,7 @@ export function SettingsPage() {
   const [tab, setTab] = useState<Tab>(loadTab)
 
   useEffect(() => {
+    if (companion()) return
     void refreshConfig()
     void refreshAutostart()
     void refreshSources()
@@ -62,6 +65,7 @@ export function SettingsPage() {
           ))}
         </TabsList>
         <TabsContent value="general" className="flex flex-col gap-4">
+          {desktop() && <NetworkCard />}
           <ThemeCard />
           <LanguageCard />
           <GeneralCard />

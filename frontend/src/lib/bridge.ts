@@ -1,4 +1,6 @@
-/* Мост к Python (ui/api.py: Api.dispatch) — тот же контракт, что у старого фронта
+import { connectRust } from "@/lib/rust-bridge"
+
+/* Мост к Rust и Python (ui/api.py: Api.dispatch) — тот же контракт, что у старого фронта
    (ui/web/js/core.js). Движков три, снаружи всё одно: Bridge.call(method, argsJson)
    -> Promise<resultJson>, а пуши приходят в обработчики onPush(fn, handler).
 
@@ -44,6 +46,7 @@ export function initBridge(): Promise<void> {
     Bridge.call = (m, a) => mock.call(m, a)
     return Promise.resolve()
   }
+  if ("__TAURI_INTERNALS__" in window || (typeof document !== "undefined" && document.querySelector('meta[name="chimera-lan"]'))) return connectRust(Bridge)
   if (window.qt?.webChannelTransport) return initQtBridge()
   if (window.__CHIMERA_HTTP__) return initHttpBridge()
   return initWebviewBridge()
