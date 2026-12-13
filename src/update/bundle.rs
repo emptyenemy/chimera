@@ -50,7 +50,7 @@ pub(crate) fn application_root(exe_dir: &Path) -> Result<PathBuf> {
         })
         .context("Missing data directory")?
         .join("chimera");
-    seed(&appdir.join("usr/lib/chimera/defaults"), &root)?;
+    seed(&appdir.join("usr/lib/Chimera/defaults"), &root)?;
     Ok(root)
 }
 

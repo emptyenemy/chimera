@@ -13,6 +13,20 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// AppImage mount points disappear on exit. Persistent launchers must
+/// reference the original executable, even when running from an extracted tree.
+pub(crate) fn launcher() -> Result<std::path::PathBuf> {
+    let exe = env::current_exe()?;
+    #[cfg(target_os = "linux")]
+    if let (Some(dir), Some(image)) = (env::var_os("APPDIR"), env::var_os("APPIMAGE")) {
+        let path = Path::new(&image);
+        if path.is_absolute() && path.is_file() && Path::new(&dir).join("usr/bin/chimera") == exe {
+            return Ok(path.canonicalize()?);
+        }
+    }
+    Ok(exe)
+}
+
 mod discord;
 mod render;
 pub use render::render;
@@ -110,7 +124,7 @@ pub fn run(ctx: &Context, args: &[String]) -> Result<Value> {
         ["autostart", "set", value] => platform::autostart(ctx, Some(boolean(value)?)),
         ["discord", "clear-cache"] => discord::clear(ctx),
         ["path", action @ ("show" | "add" | "remove")] => {
-            let exe = env::current_exe()?;
+            let exe = launcher()?;
             let dir = exe.parent().context("Missing executable directory")?;
             let result = platform::path(&exe, action)?;
             let data = if *action == "show" {

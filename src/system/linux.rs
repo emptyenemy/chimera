@@ -3,7 +3,7 @@ use crate::{Context, atomic_write};
 use anyhow::{Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
-    env, fs, io,
+    fs, io,
     path::{Path, PathBuf},
     process::Command,
 };
@@ -81,7 +81,7 @@ fn update_entry(path: &Path, desired: &str, enabled: Option<bool>) -> Result<boo
 pub(super) fn refresh_autostart(ctx: &Context) -> Result<bool> {
     update_entry(
         &config_home()?.join(ENTRY),
-        &desktop_entry(&env::current_exe()?, &ctx.root)?,
+        &desktop_entry(&super::launcher()?, &ctx.root)?,
         None,
     )
 }
@@ -91,7 +91,7 @@ pub(super) fn autostart(ctx: &Context, enabled: Option<bool>) -> Result<Value> {
     if let Some(value) = enabled {
         update_entry(
             &path,
-            &desktop_entry(&env::current_exe()?, &ctx.root)?,
+            &desktop_entry(&super::launcher()?, &ctx.root)?,
             Some(value),
         )?;
     }
@@ -192,7 +192,7 @@ pub(super) fn service(ctx: &Context, action: &str, dry: bool) -> Result<Value> {
     let path = unit_path()?;
     if dry {
         let preview = if action == "install" {
-            unit(&env::current_exe()?, &ctx.root)?
+            unit(&super::launcher()?, &ctx.root)?
         } else {
             format!(
                 "systemctl --user disable --now {UNIT}\nRemove {}\nsystemctl --user daemon-reload",
@@ -203,7 +203,7 @@ pub(super) fn service(ctx: &Context, action: &str, dry: bool) -> Result<Value> {
     }
     match action {
         "install" => {
-            install(&path, &unit(&env::current_exe()?, &ctx.root)?, manage)?;
+            install(&path, &unit(&super::launcher()?, &ctx.root)?, manage)?;
             Ok(json!({"command":action,"installed":true}))
         }
         "uninstall" => {

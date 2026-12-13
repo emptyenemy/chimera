@@ -16,7 +16,7 @@ cp target/release/bundle/appimage/*.AppImage "$image"
 chmod +x "$image"
 cd "$stage"
 "$image" --appimage-extract >/dev/null
-test -f squashfs-root/usr/lib/chimera/defaults/manifest.txt
+test -f squashfs-root/usr/lib/Chimera/defaults/manifest.txt
 HOME="$stage/home" XDG_DATA_HOME="$stage/data" APPDIR="$stage/squashfs-root" \
     ./squashfs-root/AppRun lists validate --json >check.json
 test -s data/chimera/strategies/general.txt

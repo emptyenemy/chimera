@@ -57,7 +57,7 @@ pub fn request(action: &str) -> Result<Value> {
 }
 
 fn spawn(ctx: &Context, mode: &str) -> Result<std::process::Child> {
-    let mut cmd = Command::new(std::env::current_exe()?);
+    let mut cmd = Command::new(crate::system::launcher()?);
     cmd.arg(mode)
         .arg("--root")
         .arg(&ctx.root)
