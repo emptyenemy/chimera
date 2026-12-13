@@ -2,7 +2,7 @@
 
 Интерфейс на настоящем [shadcn/ui](https://ui.shadcn.com) (база Base UI): Vite, React 19, TypeScript, Tailwind v4, иконки lucide. Все страницы перенесены. Исходники — `frontend/`, готовый интерфейс — `ui/web-next/`. Прежний `ui/web/` удалён; старое значение `frontend` в конфиге игнорируется.
 
-Для программы Node не нужен. Он нужен, чтобы собрать и править интерфейс: Node 22+, пакетный менеджер npm.
+Для программы Node не нужен. Он нужен, чтобы собрать и править интерфейс: Node из `frontend/.node-version`, пакетный менеджер npm.
 
 Проверка типов и обе сборки используют стабильный TypeScript 7 (`tsc`). Пакет
 `@typescript/native` — npm-алиас `typescript@7`; `typescript` — алиас
@@ -13,6 +13,8 @@ TypeScript `<6.1`. Скрипт `typecheck` вызывает
 зависел от порядка установки npm-команд `tsc`; обе сборки вызывают `typecheck`.
 Пакет совместимости даёт отдельную команду `tsc6`. Это
 [официальная схема совместной установки](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/#running-side-by-side-with-typescript-6-0).
+
+В версии 2.0 [адаптер Rust](../frontend/src/lib/rust-bridge.ts) передаёт запросы в Tauri или через HTTP в локальной сети. Обоим вариантам отвечает [единый обработчик](../src/ipc/web.rs). Python и Qt используются в тестах совместимости с версией 1.x. Описание этих транспортов ниже относится к ней.
 
 ## Сборка и проверки
 
@@ -27,7 +29,7 @@ npm run build       # typecheck + vite build -> ../ui/web-next
 
 Из корня то же одной командой: `build.bat ui` — только интерфейс в `ui/web-next`, без проверки Python/Nuitka и без exe (`npm ci` — лишь если нет `node_modules`).
 
-`ui/web-next/` и `node_modules/` в git не входят. `build.bat` сам выполняет `npm ci` и `npm run build` перед Nuitka (Node 22+ обязателен для всех вариантов) и кладёт в exe готовую `ui/web-next`, но не исходники и не `node_modules`. CI (`ci.yml`) гоняет `typecheck`, `lint`, `test` и `build` до pytest; `release.yml` ставит Node до `build.bat`.
+`ui/web-next/` и `node_modules/` в git не входят. `build.bat` сам выполняет `npm ci` и `npm run build` перед Nuitka (Node из `frontend/.node-version` обязателен для всех вариантов) и кладёт в exe готовую `ui/web-next`, но не исходники и не `node_modules`. CI (`ci.yml`) гоняет `typecheck`, `lint`, `test` и `build` до pytest; `release.yml` ставит Node до `build.bat`.
 
 Бандл собирается с `base: "./"`: пути относительные, поэтому страница одинаково открывается с `file://` (PySide6), из pywebview и с локального HTTP-сервера браузерного движка, без правок серверного кода. `qwebchannel.js` лежит в `frontend/public/` и подключается до бандла.
 

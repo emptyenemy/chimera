@@ -1,17 +1,16 @@
-<p align="center"><img src="assets/logo/chimera.svg" alt="Chimera" width="104"></p>
-
-<h1 align="center">Chimera</h1>
+<p align="center"><img src="assets/logo/social-preview-en.png" alt="Chimera · Guardian of the network" width="100%"></p>
 
 <p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
 
 <p align="center">
   <a href="https://github.com/emptyenemy/chimera/releases/latest"><b>Download</b></a> ·
   <a href="https://emptyenemy.github.io/chimera/en/">Website</a> ·
+  <a href="docs/RUST.md">Rust and Tauri</a> ·
   <a href="docs/ROADMAP.md">Roadmap</a> ·
   <a href="https://github.com/emptyenemy/chimera/issues/new">Report a problem</a>
 </p>
 
-**Chimera** brings tools for accessing blocked services in Russia into one Windows application. Strategies, proxies, Telegram proxy, hosts overrides and DNS share domain lists. The source code is available under the MIT license.
+**Chimera** brings tools for accessing blocked services in Russia into one application for Windows, Linux and macOS. Strategies, proxies, Telegram proxy, hosts overrides and DNS share domain lists. The source code is available under the MIT license.
 
 <p align="center">
   <picture>
@@ -22,14 +21,11 @@
 
 ## Quick start
 
-1. Download an archive from [Releases](https://github.com/emptyenemy/chimera/releases/latest):
-   - `Chimera-<version>-win64.zip`: Qt, including its own Chromium engine; runs on any Windows 10/11;
-   - `Chimera-<version>-win64-web.zip`: system WebView2 with a native Windows tray, a much smaller archive; without WebView2 the interface opens in a browser tab;
-   - `Chimera-<version>-win64-cli.zip`: the smallest, with commands and the TUI and no window.
-2. Extract the archive and run `Chimera.exe`. The CLI edition opens the TUI; modules run in the background.
-3. Press “Set up automatically” on the overview: Chimera checks the services and picks a working method on its own. Python, git and Node are not required for the packaged application.
+Get the [latest release](https://github.com/emptyenemy/chimera/releases/latest). On Windows x64 extract the ZIP and open `Chimera.exe` with WebView2. On Linux x64 mark the AppImage as executable. On macOS 14+ with Apple Silicon use the archive ending in `arm64.app.zip`. The app uses an ad hoc signature without Apple notarization. macOS may block it.
 
-Updates install only when requested in Settings. The updater keeps your build variant.
+Search for a service in Lists and add it to zapret. Auto-setup can check availability before making changes. System changes require administrator privileges. To control modules from your phone, enable local network access in Settings → General and scan the QR code. Use only a trusted network because HTTP traffic is unencrypted.
+
+[Installation and builds](docs/RUST.md) · [Changes in 2.0](release-notes/2.0.0.en.md)
 
 ## Features
 
@@ -53,145 +49,19 @@ The tools work independently and share domain lists:
 - **Live lists**: edits to `lists/*.txt` are validated and applied automatically.
 - **Languages and themes**: Russian/English and system/light/dark themes, selectable in Settings.
 
-## Stack and layout
+## Architecture and builds
 
-Python implements the managers in `modules/`. The interface uses shadcn/ui on Base UI, React, TypeScript and Tailwind v4. The same frontend works with Qt, WebView2 and the local HTTP bridge. The bridge runs on loopback and requires a session token.
+The [Rust code](src/) implements the core, terminal, networking modules and Tauri shell. The shared [web interface](frontend/) uses React and TypeScript. The Telegram proxy is built in. Zapret and [sing-box](https://github.com/SagerNet/sing-box) download separately. macOS uses [ZapretMac](https://github.com/Flowseal/zapret-mac-discord-youtube) profiles.
 
-```
-main.py               entry point, elevation and mode selection
-modules/              managers, configuration, CLI, control channel and translations
-ui/                   API, state hub and window/browser backends
-frontend/             Vite + React + TypeScript + shadcn/ui sources
-ui/web-next/          generated frontend; ignored by git
-tui/                  Textual interface and simple terminal menu
-lists/                shared domain and subnet lists
-strategies/           winws2 strategies, fake blobs and hostlists
-assets/logo/          SVG logo and transparent application icon
-tools/                build, dependency fetching and validation tools
-skills/chimera/       instructions for local agents
-upstream/             external projects, included as git submodules
-data/                 local runtime data; ignored by git
+Install rustup, the Node.js version from `frontend/.node-version` and the [platform dependencies](.github/workflows/rust.yml). Packaged builds run without Python, Git or Node.js.
+
+```sh
+npm ci --prefix frontend
+npm --prefix frontend run build
+cargo test --locked --all-targets
+cargo run --locked --release --example package
 ```
 
-Node 22+ is required to develop or build the frontend. Packaged users do not need Node. See [frontend documentation](docs/FRONTEND.md) and [build/release documentation](docs/RELEASES.md).
+`chimera --help` · `chimera docs` · `chimera agent-info --json` · [AGENTS.md](AGENTS.md) · [CLI](docs/CLI.md) · [MIT](LICENSE)
 
-## Run from source
-
-```powershell
-git clone --recurse-submodules <repo-url>
-git submodule update --init
-pip install -r requirements.txt
-python tools/fetch_bins.py
-cd frontend
-npm ci
-npm run build
-cd ..
-python main.py
-```
-
-The application requests administrator rights for hosts, DNS, winws2 and TUN. PAC proxy mode and Telegram proxy also work without them.
-
-## CLI and agents
-
-The packaged executable is also the `chimera` command:
-
-```powershell
-Chimera.exe --help
-Chimera.exe status --json
-Chimera.exe agent-info --json
-Chimera.exe docs
-Chimera.exe tui
-Chimera.exe tui --simple
-Chimera.exe --browser
-Chimera.exe path add
-```
-
-`path add` makes `chimera` available from any folder. Commands that manage active modules use the running application's or service's control channel. Lists, configuration, domain checks and logs also support offline operations. `chimera start` launches the window in the tray. CLI text can be selected with `--lang ru|en`.
-
-See the [English CLI reference](docs/en/CLI.md) for commands, access levels, exit codes and JSON output. `chimera docs` reports documentation matching the installed version. [AGENTS.md](AGENTS.md) points to [skills/chimera](skills/chimera/SKILL.md), also included alongside the executable.
-
-## External components
-
-The bypass engines are not part of the program archive. Chimera downloads them when
-they are needed: on the first start of a strategy, the proxy or the Telegram proxy,
-and at program start for whatever is already in use (a manually deleted folder comes
-back). If you only use DNS, nothing extra is downloaded. Code: `modules/components.py`.
-
-- `bin/zapret2/`: `winws2.exe`, Lua and WinDivert from a [bol-van/zapret2](https://github.com/bol-van/zapret2) release;
-- `bin/sing-box/`: `sing-box.exe` and `libcronet.dll` from a [SagerNet/sing-box](https://github.com/SagerNet/sing-box) release;
-- `bin/tg-ws-proxy/`: the [Flowseal/tg-ws-proxy](https://github.com/Flowseal/tg-ws-proxy) core (the submodule is used when running from source).
-
-Each one has a version tested with this Chimera (pinned in `modules/components.py`
-with SHA256), installed by default. **Settings → Updates → Components** and
-`chimera components check|install|update` compare components with the latest upstream
-releases and install them; release zips are verified against the GitHub SHA256, the
-tg-ws-proxy core files against the commit's git hashes. When running from source,
-`python tools/fetch_bins.py` installs the components needed for running and tests.
-
-External projects are used as submodules. They are not modified by Chimera.
-
-## Update external sources
-
-Settings → Sources and updates checks sources individually or together. Updating Flowseal strategies regenerates `strategies/*.txt`. Versions pinned in code, including sing-box and fonts, require a source change.
-
-For manual submodule updates:
-
-```powershell
-git submodule update --remote upstream/zapret2
-git add upstream/zapret2
-git commit -m "bump zapret2"
-```
-
-After updating `upstream/zapret-discord-youtube`, run `python tools/port_flowseal.py`.
-
-## Development and builds
-
-```powershell
-pip install -r requirements-dev.txt
-python -m pytest -q
-python -m ruff check .
-cd frontend
-npm ci
-npm run typecheck
-npm run lint
-npm test
-npm run build
-cd ..
-build.bat qt
-build.bat web
-build.bat cli
-```
-
-Each build includes CLI and Textual; qt and web also include the generated frontend. Output folders are `build/Chimera`, `build/Chimera-web` and `build/Chimera-cli`.
-
-Preview without opening the application: `python tools/ui_preview.py shot <folder>`. Validate a packaged build with `python tools/smoke_build.py <build-folder> --flavor qt|web|cli`. Qt runs offscreen; web uses the HTTP bridge and headless Edge; cli is checked with commands against the background host. `--full` changes system settings and is intended for disposable CI machines.
-
-After changing CLI commands, regenerate both references with `python tools/gen_cli_docs.py`. Agent behavior changes belong in `skills/chimera/SKILL.md`, its version and `CHANGELOG.md`.
-
-## Launch modes
-
-`config.json` selects `interface`:
-
-- **`ui`**: a Qt/WebView2 window or the browser bridge. Default for window builds.
-- **`tui`**: the Textual client of the running application/service. The simple menu is available with `chimera tui --simple`.
-- **`service`**: background process without a window or tray. It starts modules marked for autostart, exposes the command channel and watches domain lists.
-
-```powershell
-python main.py service install --dry-run
-python main.py service install
-python main.py service uninstall
-python main.py service start
-python main.py service stop
-python main.py service status
-python main.py service run
-```
-
-The background service uses a Windows Task Scheduler boot task running as SYSTEM, rather than the Service Control Manager. PAC autostart is skipped under SYSTEM because PAC writes to the current user's HKCU registry hive. TUN can be used by the service. When the service is running, the window skips its own autostarts and leaves service-owned processes running when closed.
-
-Service logs are in `data/logs/service.log`. `data/service.pid` is informational; a named Windows mutex determines whether the service is running.
-
-## Status and license
-
-Early development. Current features and future plans are tracked in [docs/ROADMAP.md](docs/ROADMAP.md).
-
-[MIT](LICENSE). The zapret2, tg-ws-proxy and zapret-discord-youtube upstream projects also use MIT.
+Previous version · [Chimera 1.x](https://github.com/emptyenemy/chimera/blob/v1.0.5/README.en.md)
