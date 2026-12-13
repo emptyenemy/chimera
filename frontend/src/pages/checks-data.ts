@@ -255,6 +255,7 @@ export function verdict(rkn: RknResult | null, reach: ReachResult | null): Verdi
   }
   if (inRegistry(rkn)) return { label: t("checks.v.blocked"), tone: "danger", note: t("checks.n.blocked") }
   if (ipInRegistry(rkn)) return { label: t("checks.v.blockedIp"), tone: "danger", note: t("checks.n.blockedIp") }
+  if (st === "http") return {label: t("checks.v.http"), tone:"warning",note:reach.reason || ""}
   if (st === "denied") return { label: t("checks.v.denied"), tone: "warning", note: reach.reason || t("checks.n.denied") }
   if (st === "dns") return { label: t("checks.v.noDns"), tone: "warning", note: t("checks.n.noDns") }
   if (st === "blocked") return { label: t("checks.v.unreachable"), tone: "danger", note: reach.reason || t("checks.n.unreachable") }

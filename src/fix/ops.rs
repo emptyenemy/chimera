@@ -33,7 +33,12 @@ fn curated(name: &str) -> &'static [&'static str] {
         ],
         "twitch" => &["twitch.tv", "gql.twitch.tv"],
         "linkedin" => &["linkedin.com"],
-        "whatsapp" => &["web.whatsapp.com", "whatsapp.com"],
+        "whatsapp" => &[
+            "web.whatsapp.com",
+            "static.whatsapp.net",
+            "mmg.whatsapp.net",
+            "whatsapp.com",
+        ],
         "signal" => &["signal.org", "chat.signal.org"],
         "notion" => &["notion.so", "api.notion.com"],
         "deepl" => &["deepl.com"],
@@ -59,7 +64,21 @@ fn targets(name: &str, mut domains: Vec<String>) -> Vec<String> {
     });
     let order = curated(name);
     domains.sort_by_key(|s| order.iter().position(|&d| d == s).unwrap_or(order.len()));
-    domains.truncate(3);
+    // Prefer curated endpoints, then sample distinct suffixes before
+    // spending the remaining budget on siblings from the same zone.
+    let mut seen = std::collections::BTreeSet::new();
+    let mut extra = vec![];
+    domains.retain(|d| {
+        let suffix = d.rsplitn(3, '.').take(2).collect::<Vec<_>>().join(".");
+        if seen.insert(suffix) || order.contains(&d.as_str()) {
+            true
+        } else {
+            extra.push(d.clone());
+            false
+        }
+    });
+    domains.extend(extra);
+    domains.truncate(4);
     domains
 }
 
@@ -129,13 +148,18 @@ pub(super) fn methods(ctx: &Context) -> Result<Value> {
     )
 }
 
+fn probe(value: Value) -> Probe {
+    Probe {
+        status: value["status"].as_str().unwrap_or("error").to_owned(),
+        ms: value["ms"].as_f64(),
+    }
+}
 impl Prober for Context {
-    fn check(&self, domain: &str) -> Probe {
-        let value = check::reach(self, domain).unwrap_or_default();
-        Probe {
-            status: value["status"].as_str().unwrap_or("error").to_owned(),
-            ms: value["ms"].as_f64(),
-        }
+    fn batch(&self, domains: &[&str]) -> Result<Vec<Probe>> {
+        Ok(check::reach_batch(self, domains, || Ok(()))?
+            .into_iter()
+            .map(probe)
+            .collect())
     }
 }
 
@@ -340,8 +364,11 @@ fn apply(
 }
 
 impl Prober for Session<'_> {
-    fn check(&self, domain: &str) -> Probe {
-        self.ctx.check(domain)
+    fn batch(&self, domains: &[&str]) -> Result<Vec<Probe>> {
+        Ok(check::reach_batch(self.ctx, domains, || self.live())?
+            .into_iter()
+            .map(probe)
+            .collect())
     }
     fn checkpoint(&self) -> Result<()> {
         self.live()
@@ -414,7 +441,7 @@ impl Ops for Session<'_> {
 mod tests {
     use super::*;
     #[test]
-    fn exact_entries_only_prioritize_curated_with_three_target_limit() {
+    fn exact_entries_only_prioritize_curated_with_bounded_targets() {
         let input = [
             "fallback.test",
             "youtubei.googleapis.com",
@@ -424,7 +451,12 @@ mod tests {
         ];
         assert_eq!(
             targets("youtube", input.map(str::to_owned).to_vec()),
-            ["youtube.com", "youtubei.googleapis.com", "fallback.test"]
+            [
+                "youtube.com",
+                "youtubei.googleapis.com",
+                "fallback.test",
+                "another.test"
+            ]
         );
     }
 }

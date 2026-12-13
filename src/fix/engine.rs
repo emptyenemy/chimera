@@ -3,9 +3,8 @@ use anyhow::{Result, ensure};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::thread;
 
-pub(super) const STEPS: [&str; 4] = ["strategy", "hosts", "dns", "proxy"];
+pub(super) use crate::config::STEPS;
 const CANARY: [&str; 3] = ["ya.ru", "example.com", "microsoft.com"];
 
 #[derive(Debug, Serialize, Clone)]
@@ -22,10 +21,11 @@ pub(super) struct Probe {
 
 impl Probe {
     fn good(&self) -> bool {
-        matches!(self.status.as_str(), "ok" | "challenge")
+        self.status == "ok"
     }
     fn reason(&self) -> &'static str {
         match self.status.as_str() {
+            "http" | "challenge" => "http",
             "blocked" => "dpi",
             "denied" => "geo",
             "dns" => "dns",
@@ -35,7 +35,7 @@ impl Probe {
 }
 
 pub(super) trait Prober: Sync {
-    fn check(&self, domain: &str) -> Probe;
+    fn batch(&self, domains: &[&str]) -> Result<Vec<Probe>>;
     fn checkpoint(&self) -> Result<()> {
         Ok(())
     }
@@ -83,14 +83,11 @@ fn measure(ops: &impl Prober, services: &[Service], rounds: usize) -> Result<Mea
         .collect::<Vec<_>>();
     let mut runs = vec![vec![]; domains.len()];
     for _ in 0..rounds {
-        // Keep the worker bound even for a directory with many custom lists.
-        for (domain_chunk, run_chunk) in domains.chunks(16).zip(runs.chunks_mut(16)) {
-            ops.checkpoint()?;
-            thread::scope(|scope| {
-                for (domain, row) in domain_chunk.iter().zip(run_chunk) {
-                    scope.spawn(move || row.push(ops.check(domain)));
-                }
-            });
+        ops.checkpoint()?;
+        let results = ops.batch(&domains)?;
+        ensure!(results.len() == domains.len(), "Missing probe result");
+        for (row, probe) in runs.iter_mut().zip(results) {
+            row.push(probe);
         }
     }
     ops.checkpoint()?;
@@ -203,6 +200,7 @@ impl Score {
 #[derive(Default)]
 pub(super) struct Plan {
     pub smart: bool,
+    pub benchmark: bool,
     pub steps: Vec<&'static str>,
     pub memory: Value,
     pub hints: Value,
@@ -211,7 +209,7 @@ pub(super) struct Plan {
 
 impl Plan {
     fn rounds(&self) -> usize {
-        if self.smart { 3 } else { 1 }
+        if self.smart && !self.benchmark { 3 } else { 1 }
     }
     fn order(&self, step: &str, goal: &[String], candidates: Vec<String>) -> Vec<String> {
         let mut ordered = vec![];
@@ -292,7 +290,8 @@ impl Search<'_> {
                 json!({"type":"result","step":step,"candidate":candidate,"fixed":score.fixed,
                 "covered":score.count,"ms":score.ms,"rejected":rejected}),
             )?;
-            if rejected.is_some() || score.coverage() <= baseline.coverage() {
+            if self.plan.benchmark || rejected.is_some() || score.coverage() <= baseline.coverage()
+            {
                 continue;
             }
             let all = score.fixed.len() == goal.len();
@@ -382,7 +381,7 @@ impl Search<'_> {
             }
             row
         }).collect::<Vec<_>>();
-        json!({"mode":if self.plan.smart {"smart"} else {"fast"},"offline":offline,
+        json!({"benchmark":self.plan.benchmark,"mode":if self.plan.smart {"smart"} else {"fast"},"offline":offline,
             "before":self.before,"after":after,"services":rows,"steps":self.steps,"fixes":self.fixes})
     }
 }
@@ -405,18 +404,27 @@ pub(super) fn tune(ops: &mut impl Ops, services: &[Service], plan: &Plan) -> Res
         let mut goal = services
             .iter()
             .map(|s| &s.name)
-            .filter(|s| !search.state.services[*s].ok)
+            .filter(|s| {
+                !search.state.services[*s].ok
+                    && search.state.services[*s]
+                        .reasons
+                        .iter()
+                        .any(|r| *r != "http")
+            })
             .cloned()
             .collect::<Vec<_>>();
+        if plan.benchmark {
+            goal = services.iter().map(|s| s.name.clone()).collect();
+        }
         if goal.is_empty() {
             break;
         }
-        if *step == "strategy" {
+        if *step == "strategy" && !plan.benchmark && plan.steps.len() > 1 {
             goal.retain(|s| {
                 search.state.services[s]
                     .reasons
                     .iter()
-                    .any(|r| matches!(*r, "dpi" | "error"))
+                    .any(|r| matches!(*r, "dpi" | "error" | "geo"))
             });
         }
         ops.progress(json!({"type":"phase","phase":step}))?;

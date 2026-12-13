@@ -27,6 +27,7 @@ pub(super) fn tuning_args(args: &[Value]) -> Result<Vec<String>> {
     }
     match args.get(1) {
         None => (),
+        Some(mode) if mode == "test-strategies" => cmd.push("--test-strategies".into()),
         Some(mode) if mode == "smart" => cmd.push("--smart".into()),
         Some(mode) if mode == "fast" => (),
         _ => bail!(Forbidden),
@@ -139,6 +140,10 @@ pub(super) fn dispatch(ctx: &Context, data: Value) -> Result<Value> {
         }
         "autotune_start" => {
             let cmd = tuning_args(&args)?;
+            if crate::host::remote_desktop() {
+                return super::request(ctx, &cmd)?
+                    .ok_or_else(|| anyhow::anyhow!("cli.err.not_running"));
+            }
             crate::trial::guard(ctx, &cmd)?;
             return crate::fix::start_background(ctx, &cmd);
         }

@@ -60,6 +60,10 @@ fn parse(ctx: &Context, args: &[String], settings: &Value) -> Result<(Plan, Vec<
     let mut skip = vec![];
     let invalid = || anyhow::anyhow!(ctx.tr("err.autotune.arguments"));
     while let Some(arg) = args.next() {
+        if arg == "--test-strategies" {
+            plan.benchmark = true;
+            continue;
+        }
         if arg == "--smart" {
             plan.smart = true;
             continue;
@@ -90,6 +94,14 @@ fn parse(ctx: &Context, args: &[String], settings: &Value) -> Result<(Plan, Vec<
             "--skip" => skip = values,
             _ => return Err(invalid()),
         }
+    }
+    if plan.benchmark {
+        ensure!(
+            only.is_none() && skip.is_empty() && names.len() == 1,
+            invalid()
+        );
+        plan.steps = vec!["strategy"];
+        return Ok((plan, names));
     }
     let chosen = match only {
         Some(steps) => steps,
@@ -405,6 +417,12 @@ impl Session<'_> {
             done["current"] = Value::Null;
             done["finished"] = json!(now());
             done["provider"] = provider.clone();
+            if report["benchmark"] == true {
+                // Successful tests already restored the baseline. A later revert
+                // must never undo a change made after the measurement.
+                done["touched"] = json!([]);
+                done["before"] = json!({});
+            }
             done["report"] = report;
             if save(self.ctx, &done).is_err() {
                 j.active["error"] = json!("err.autotune.save");
@@ -474,6 +492,9 @@ fn search(mut session: Session<'_>, services: Vec<Service>, mut plan: Plan) -> R
     let mut provider = Value::Null;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         session.live()?;
+        if plan.benchmark {
+            return engine::tune(&mut session, &services, &plan);
+        }
         key = memory::key(&crate::dns::adapters().unwrap_or_default());
         (provider, plan.hints) = memory::hints(ctx, key.as_deref());
         plan.memory = memory::network(ctx, key.as_deref())["services"].clone();

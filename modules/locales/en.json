@@ -195,6 +195,7 @@
   "cli.cmd.fix.run.arg.only": "only these methods, comma-separated: strategy, hosts, dns, proxy",
   "cli.cmd.fix.run.arg.services": "service lists (youtube, discord…); all by default",
   "cli.cmd.fix.run.arg.skip": "without these methods, comma-separated",
+  "cli.cmd.fix.run.arg.test-strategies": "test current engine strategies for one service and restore the original settings",
   "cli.cmd.fix.run.arg.smart": "smart mode: compare every option and pick the fastest",
   "cli.cmd.fix.run.summary": "Find a bypass method for unreachable services: strategies, hosts providers, DNS, and the proxy if a link is set. Waits until done and prints the progress. Cancellation or an error restores the original state.",
   "cli.cmd.fix.run.ui": "Auto-setup → Set up everything / Fix",

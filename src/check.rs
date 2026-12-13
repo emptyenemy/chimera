@@ -192,6 +192,42 @@ pub fn reach(ctx: &Context, target: &str) -> Result<Value> {
     wait(|| routes.probe(ctx, &target))
 }
 
+/// One runtime and one immutable routing snapshot per measurement.
+/// Completion order never changes which service receives a measurement.
+pub(crate) fn reach_batch(
+    ctx: &Context,
+    targets: &[&str],
+    checkpoint: impl Fn() -> Result<()> + Sync,
+) -> Result<Vec<Value>> {
+    let routes = Routes::snapshot(ctx)?;
+    wait(|| async {
+        let mut results = vec![Value::Null; targets.len()];
+        let mut pending = stream::iter(targets.iter().enumerate())
+            .map(|(i, raw)| {
+                let routes = &routes;
+                async move {
+                    let value = match host(ctx, raw) {
+                        Ok(target) => routes.probe(ctx, &target).await.unwrap_or_default(),
+                        Err(_) => Value::Null,
+                    };
+                    (i, value)
+                }
+            })
+            .buffer_unordered(16);
+        let mut timer = tokio::time::interval(std::time::Duration::from_millis(150));
+        loop {
+            tokio::select! {
+                item=pending.next()=>match item{
+                    Some((index,value))=>results[index]=value,
+                    None=>break,
+                },
+                _=timer.tick()=>checkpoint()?,
+            }
+        }
+        Ok(results)
+    })
+}
+
 pub fn registry(ctx: &Context, target: &str) -> Result<Value> {
     let target = host(ctx, target)?;
     wait(|| async { registry::check(ctx, &registry::client()?, &target).await })

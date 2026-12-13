@@ -17,7 +17,7 @@ pub use backup::{automatic, snapshot, suspend_auto};
 use serde_json::{Value, json};
 use std::fs::{File, OpenOptions};
 
-const STEPS: [&str; 4] = ["strategy", "hosts", "dns", "proxy"];
+pub(crate) const STEPS: [&str; 4] = ["dns", "hosts", "strategy", "proxy"];
 const WRITABLE: &[&str] = &[
     "ui_backend",
     "auto_elevate",

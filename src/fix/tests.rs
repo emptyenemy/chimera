@@ -12,7 +12,7 @@ struct Model {
     cancelled: bool,
 }
 
-impl Prober for Model {
+impl Model {
     fn check(&self, domain: &str) -> Probe {
         let id = self.active.as_str();
         let status = match (self.behavior, domain) {
@@ -23,8 +23,11 @@ impl Prober for Model {
             ("dns", "site.test") if id != "normal" => "dns",
             ("proxy", "site.test") if id != "proxy" => "denied",
             ("never", "site.test") => "blocked",
-            ("partial", "second.test") if id != "host1" => "denied",
-            ("strategy" | "cancel" | "partial", "site.test") if id.is_empty() || id == "bad" => {
+            ("partial", "second.test") if id != "quick" => "denied",
+            ("strategy" | "cancel" | "partial", "site.test")
+                if !matches!(id, "unsafe" | "break_net" | "slow" | "quick")
+                    && !(self.behavior == "partial" && id == "host1") =>
+            {
                 "blocked"
             }
             _ => "ok",
@@ -33,6 +36,11 @@ impl Prober for Model {
             status: status.into(),
             ms: Some(if id == "slow" { 150. } else { 20. }),
         }
+    }
+}
+impl Prober for Model {
+    fn batch(&self, domains: &[&str]) -> Result<Vec<Probe>> {
+        Ok(domains.iter().map(|d| self.check(d)).collect())
     }
     fn checkpoint(&self) -> Result<()> {
         ensure!(!self.cancelled, "cancelled");
@@ -117,7 +125,16 @@ fn fast_checks_controls_and_protected_services() {
     assert_eq!(report["services"][1]["after"]["ok"], true);
     assert_eq!(
         m.changes,
-        ["error", "bad", "unsafe", "break_net", "slow", "slow"]
+        [
+            "unblock",
+            "host1",
+            "error",
+            "bad",
+            "unsafe",
+            "break_net",
+            "slow",
+            "slow"
+        ]
     );
     assert!(m.events.iter().any(|e| e["rejected"] == "canary"));
     assert!(m.events.iter().any(|e| e["rejected"] == "protected"));
@@ -147,14 +164,16 @@ fn selection_uses_memory_then_hints_but_never_skipped_methods() {
         ..plan()
     };
     engine::tune(&mut m, &services(), &p).unwrap();
-    assert_eq!(m.changes, ["quick", "quick"]);
+    assert_eq!(m.changes, ["unblock", "host1", "quick", "quick"]);
 }
 
 #[test]
 fn unneeded_strategies_are_skipped_and_plain_dns_only_on_dns_failure() {
     let mut geo = model("geo");
     let report = engine::tune(&mut geo, &services(), &plan()).unwrap();
-    assert_eq!(report["steps"][0]["skipped"], "not_needed");
+    assert_eq!(report["steps"][0]["step"], "dns");
+    assert_eq!(report["steps"][1]["step"], "hosts");
+    assert_eq!(report["steps"].as_array().unwrap().len(), 2);
     assert_eq!(report["fixes"]["site"]["kind"], "hosts");
     let mut dns = model("dns");
     let report = engine::tune(&mut dns, &services(), &plan()).unwrap();
@@ -163,7 +182,7 @@ fn unneeded_strategies_are_skipped_and_plain_dns_only_on_dns_failure() {
     let report = engine::tune(&mut proxy, &services(), &plan()).unwrap();
     assert_eq!(report["fixes"]["site"]["kind"], "proxy");
     assert!(!proxy.changes.iter().any(|s| s == "normal"));
-    assert_eq!(proxy.restored, 2);
+    assert_eq!(proxy.restored, 3);
 }
 
 #[test]
@@ -172,9 +191,9 @@ fn partial_coverage_is_kept_then_improved_by_next_step() {
     let mut requested = services();
     requested[0].targets.push("second.test".into());
     let report = engine::tune(&mut m, &requested, &plan()).unwrap();
-    assert_eq!(report["steps"][0]["chosen"], "quick");
+    assert_eq!(report["steps"][2]["chosen"], "quick");
     assert_eq!(report["steps"][1]["chosen"]["site"], "host1");
-    assert_eq!(report["fixes"]["site"]["kind"], "hosts");
+    assert_eq!(report["fixes"]["site"]["kind"], "strategy");
 }
 
 #[test]
@@ -185,7 +204,7 @@ fn every_failed_step_is_rolled_back_and_cancel_stops_attempts() {
     assert_eq!(report["services"][0]["hint"], "nothing_helped");
     let mut cancelled = model("cancel");
     assert!(engine::tune(&mut cancelled, &services(), &plan()).is_err());
-    assert_eq!(cancelled.changes, ["error"]);
+    assert_eq!(cancelled.changes, ["unblock"]);
 }
 
 #[test]
@@ -209,7 +228,7 @@ fn cli_plan_handles_flags_and_filters_services() {
             &settings,
         )
     };
-    assert_eq!(parse_args(&[]).unwrap().0.steps, ["hosts", "dns"]);
+    assert_eq!(parse_args(&[]).unwrap().0.steps, ["dns", "hosts"]);
     let (p, names) = parse_args(&[
         "--smart",
         "site",
@@ -386,4 +405,26 @@ fn completed_session_can_be_kept_after_restart_without_exposing_its_snapshot() {
     assert_eq!(state["last"]["phase"], "kept");
     assert!(!state.to_string().contains("must_not_share"));
     assert!(!path(&ctx).exists());
+}
+
+#[test]
+fn benchmark_includes_healthy_services_and_restores_without_applying_a_winner() -> Result<()> {
+    let ctx = Context::new(PathBuf::new());
+    let (plan, _) = parse(
+        &ctx,
+        &["site".into(), "--test-strategies".into()],
+        &json!({}),
+    )?;
+    assert!(parse(&ctx, &["--test-strategies".into()], &json!({})).is_err());
+    let mut m = model("ok");
+    let report = engine::tune(&mut m, &services()[..1], &plan)?;
+    assert_eq!(report["benchmark"], true);
+    assert_eq!(
+        m.changes,
+        ["error", "bad", "unsafe", "break_net", "slow", "quick"]
+    );
+    assert_eq!(m.restored, 1);
+    assert!(m.active.is_empty());
+    assert_eq!(report["fixes"], json!({}));
+    Ok(())
 }

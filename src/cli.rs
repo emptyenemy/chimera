@@ -88,6 +88,13 @@ pub fn succeeded(a: &Action, d: &Value) -> bool {
                     .as_array()
                     .is_some_and(|s| s.iter().any(|v| v["ok"] == false))
         }
+        ("fix", "run") if d["active"]["report"]["benchmark"] == true => {
+            d["active"]["phase"] == "done"
+                && d["active"]["report"]["steps"][0]["tried"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    > 0
+        }
         ("fix", "run") => {
             d["active"]["phase"] == "done"
                 && !d["active"]["report"]["services"]

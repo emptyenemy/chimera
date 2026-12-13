@@ -7,7 +7,7 @@ import { t } from "@/lib/i18n"
 import { store } from "@/lib/store"
 
 export type Mode = "fast" | "smart"
-export type Reason = "dpi" | "dns" | "geo" | "error"
+export type Reason = "http" | "dpi" | "dns" | "geo" | "error"
 export type FixKind = "strategy" | "hosts" | "dns" | "proxy"
 export type Phase =
   | "running" | "done" | "cancelled" | "failed" | "reverted" | "kept" | "interrupted" | "rollback_failed" | "invalid"
@@ -18,6 +18,7 @@ export interface Fix {
 }
 
 export interface ServiceCheck {
+  targets?: TargetCheck[]
   ok: boolean | null
   covered?: number
   total?: number
@@ -36,6 +37,7 @@ export interface ReportRow {
 }
 
 export interface Report {
+  benchmark?: boolean
   mode: Mode
   offline: boolean
   services: ReportRow[]
@@ -164,9 +166,9 @@ export function absorbReport(session: Session | null): void {
 // Доля пути: шаги неравные — стратегий десятки, а прокси один.
 const SPANS: Record<string, [number, number]> = {
   diagnose: [0, 5],
-  strategy: [5, 70],
-  hosts: [70, 85],
-  dns: [85, 93],
+  dns: [5, 13],
+  hosts: [13, 28],
+  strategy: [28, 93],
   proxy: [93, 97],
   verify: [97, 100],
 }

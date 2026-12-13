@@ -147,6 +147,25 @@ pub fn render(ctx: &Context, action: &str, data: &Value) -> String {
     if report["offline"] == true {
         lines.push(ctx.tr("cli.fix.offline"))
     }
+    if report["benchmark"] == true {
+        for row in rows(&session["log"]) {
+            let status = row["error"]
+                .as_str()
+                .or(row["rejected"].as_str())
+                .map(str::to_string)
+                .unwrap_or_else(|| {
+                    format!(
+                        "{}/{}  {} ms",
+                        row["covered"], report["services"][0]["before"]["total"], row["ms"]
+                    )
+                });
+            lines.push(format!("{}  {status}", label(row, "candidate")));
+        }
+        if let Some(reason) = report["steps"][0]["skipped"].as_str() {
+            lines.push(reason.to_string());
+        }
+        return lines.join("\n");
+    }
     for row in rows(&report["services"]) {
         lines.push(line(ctx, row, diagnosis))
     }

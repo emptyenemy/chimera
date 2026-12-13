@@ -35,7 +35,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { api } from "@/lib/bridge"
 import { copyText } from "@/lib/clipboard"
 import { fmtNum } from "@/lib/format"
-import { t } from "@/lib/i18n"
+import { confirmDialog } from "@/lib/dialogs"
+import { currentLocale, t } from "@/lib/i18n"
 import { notify } from "@/lib/notify"
 import { optimistic, store, useStore } from "@/lib/store"
 import type { AppInfo } from "@/lib/types"
@@ -113,6 +114,7 @@ function CheckDot({ check }: { check: ServiceCheck | null }) {
 
 function checkText(check: ServiceCheck | null): string {
   if (!check || check.ok === null) return t("autotune.status.unknown")
+  if (!check.ok && check.total && check.covered != null) return `${check.covered}/${check.total} · ${reasonText(check)}`
   if (check.ok) return check.ms != null ? t("autotune.status.okMs", { ms: fmtNum(check.ms) }) : t("autotune.status.ok")
   return reasonText(check) || t("autotune.reason.error")
 }
@@ -201,7 +203,7 @@ function WatchCard() {
 // Человек знает, что DNS у него не поможет или что прокси режет скорость и пинг, — и не ждёт
 // перебора там, где перспективы нет. Те же настройки у самолечения.
 
-const STEPS = ["strategy", "hosts", "dns", "proxy"] as const
+const STEPS = ["dns", "hosts", "strategy", "proxy"] as const
 type Step = (typeof STEPS)[number]
 type OptionStep = Exclude<Step, "proxy">
 
@@ -288,7 +290,7 @@ function MethodsCard() {
           <CollapsibleContent className="flex flex-col gap-4 pt-2">
             <FieldDescription>{t("autotune.methods.optionsHint")}</FieldDescription>
             {!methods && <Spinner />}
-            {methods && (["strategy", "hosts", "dns"] as const).filter((step) => steps.includes(step)).map((step) => (
+            {methods && (["dns", "hosts", "strategy"] as const).filter((step) => steps.includes(step)).map((step) => (
               <FieldSet key={step} data-testid={`autotune-options-${step}`}>
                 <FieldLegend variant="label">{t(`autotune.methods.step.${step}`)}</FieldLegend>
                 <FieldGroup className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-x-4 gap-y-2">
@@ -394,6 +396,18 @@ function ResultRow({ row }: { row: ReportRow }) {
 function ResultCard({ session }: { session: Session }) {
   const [sharing, setSharing] = useState(false)
   const report = session.report
+  const en = currentLocale()==="en"
+  if(report?.benchmark){
+    const total = report.services[0]?.before?.total ?? 0
+    const entries = session.log.slice().sort((a,b)=>Number(!!(a.error||a.rejected))-Number(!!(b.error||b.rejected))||(b.covered??0)-(a.covered??0)||(a.ms??Infinity)-(b.ms??Infinity))
+    return <Card data-testid="strategy-results">
+    <CardHeader><CardTitle>{en?"Strategy test":"Тест стратегий"} · {session.services[0]}</CardTitle>
+    <CardDescription>{entries.length?(en?"Original settings restored. Reachable addresses and median latency.":"Прежние настройки восстановлены. Доступные адреса и медианное время ответа."):(en?"No strategies tested. Check connectivity and enabled profiles.":"Стратегии не проверены. Проверьте сеть и доступные профили.")}</CardDescription></CardHeader>
+    <CardContent className="grid gap-2">
+    {entries.map(e=><div key={e.candidate} className="flex justify-between gap-3 text-sm"><span>{e.candidate}</span><span className="tabular-nums">{e.error?(en?"Could not start":"Ошибка запуска"):e.rejected?(en?"Other checks failed":"Ухудшились другие проверки"):`${e.covered}/${total}${e.ms!=null?" · "+fmtNum(e.ms)+(en?" ms":" мс"):""}`}</span></div>)}
+    <Button className="w-fit" onClick={()=>void act("autotune_keep",[],"autotune.keepFailed")}>{en?"Close":"Закрыть"}</Button>
+    </CardContent></Card>
+  }
   const rows = (report?.services ?? []).filter((r) => !r.skipped)
   const fixed = rows.filter((r) => r.fix && r.after?.ok).length
   const open = rows.filter((r) => r.after?.ok).length
@@ -485,7 +499,7 @@ function ServiceRow({ item, busy, session }: { item: CatalogItem; busy: boolean;
         <Tooltip>
           <TooltipTrigger render={<span />}>{item.name}</TooltipTrigger>
           <TooltipContent className="whitespace-pre-line">
-            {item.targets.length ? item.targets.join("\n") : t("autotune.noTargets")}
+            {check?.targets?.length ? check.targets.map(r=>r.domain+" · "+r.status).join("\n") : item.targets.length ? item.targets.join("\n") : t("autotune.noTargets")}
           </TooltipContent>
         </Tooltip>
       </TableCell>
@@ -496,6 +510,10 @@ function ServiceRow({ item, busy, session }: { item: CatalogItem; busy: boolean;
         </span>
       </TableCell>
       <TableCell className="w-px">
+        {app?.flavor==="tauri" && !app.remote && item.targets.length>0 && <Button variant="ghost" size="sm" disabled={busy||app.admin===false} onClick={async()=>{
+          const en=currentLocale()==="en"
+          if(await confirmDialog({title:(en?"Test strategies · ":"Тест стратегий · ")+item.name,description:en?"Temporarily switch between enabled strategies of the current engine, then restore the original settings. Connections may be interrupted.":"Chimera по очереди запустит доступные стратегии выбранного движка и вернёт исходные настройки. Возможны краткие разрывы соединения.",confirmText:en?"Start test":"Начать тест"})) void act("autotune_start",[[item.name],"test-strategies"],"autotune.startFailed")
+        }}>{currentLocale()==="en"?"Test strategies":"Тест стратегий"}</Button>}
         {check?.ok !== true && item.targets.length > 0 && (
           <Button size="sm" variant="outline" data-testid={`autotune-fix-${item.name}`}
             disabled={busy || app?.admin === false} onClick={() => startFix([item.name])}>

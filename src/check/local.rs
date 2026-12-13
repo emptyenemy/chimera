@@ -2,7 +2,7 @@
 //! A working handshake alone does not demonstrate that a page is usable.
 use crate::Context;
 use anyhow::Result;
-use futures_util::{FutureExt, StreamExt, stream::FuturesUnordered};
+use futures_util::{StreamExt, stream::FuturesUnordered};
 use reqwest::{Client, Proxy, header::HeaderMap, redirect::Policy};
 use serde_json::{Value, json};
 use std::net::{IpAddr, SocketAddr};
@@ -20,6 +20,7 @@ enum Verdict {
     Ok,
     Challenge(u16),
     Denied(u16),
+    Http(u16),
     Stalled(usize),
     Failed(&'static str),
 }
@@ -29,7 +30,7 @@ impl Verdict {
         match self {
             Self::Ok => 3,
             Self::Challenge(_) => 2,
-            Self::Denied(_) => 1,
+            Self::Denied(_) | Self::Http(_) => 1,
             _ => 0,
         }
     }
@@ -46,6 +47,7 @@ impl Verdict {
                 },
             ),
             Self::Challenge(code) => ("challenge", format!("HTTP {code} (Cloudflare)")),
+            Self::Http(code) => ("http", format!("HTTP {code}")),
             Self::Denied(code) => (
                 "denied",
                 tr("http_site_refused_the_request").replace("{p0}", &code.to_string()),
@@ -79,8 +81,10 @@ fn header_result(code: u16, headers: &HeaderMap) -> Option<Verdict> {
             .any(|v| v.as_bytes().eq_ignore_ascii_case(b"challenge"))
         {
             Some(Verdict::Challenge(code))
-        } else {
+        } else if matches!(code, 403 | 451) {
             Some(Verdict::Denied(code))
+        } else {
+            Some(Verdict::Http(code))
         }
     } else if (200..400).contains(&code) {
         None
@@ -114,15 +118,11 @@ enum Route {
 }
 
 async fn request(target: &str, route: Route) -> Result<Verdict> {
-    // Diagnostic connection only: do not send cookies, credentials, query strings
-    // or follow redirects. Treat a substitute certificate as a reachable endpoint
-    // just as the original checker did. Registry requests always verify certificates.
     let mut builder = Client::builder()
         .no_proxy()
         .no_gzip()
         .http1_only()
         .redirect(Policy::none())
-        .danger_accept_invalid_certs(true)
         .connect_timeout(CONNECT)
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
     builder = match route {
@@ -164,17 +164,13 @@ async fn race(target: &str, addrs: Vec<SocketAddr>) -> Result<(Option<IpAddr>, V
         .map(|addr| async move { (addr.ip(), request(target, Route::Direct(addr)).await) })
         .collect::<FuturesUnordered<_>>();
     let mut best = (None, Verdict::Failed("timeout"));
-    while let Some((ip, verdict)) = pending.next().await {
-        best = (Some(ip), verdict?);
-        // Prefer a complete response over a challenge or refusal from a different
-        // address in the same batch. Drop outstanding futures on the first reply.
-        while let Some(Some((ip, verdict))) = pending.next().now_or_never() {
-            let verdict = verdict?;
-            if verdict.rank() >= best.1.rank() {
-                best = (Some(ip), verdict)
-            }
+    let until = tokio::time::Instant::now() + DEADLINE;
+    while let Ok(Some((ip, verdict))) = tokio::time::timeout_at(until, pending.next()).await {
+        let verdict = verdict?;
+        if best.0.is_none() || verdict.rank() > best.1.rank() {
+            best = (Some(ip), verdict);
         }
-        if best.1.rank() > 0 {
+        if best.1 == Verdict::Ok {
             break;
         }
     }
@@ -211,10 +207,7 @@ pub(super) async fn check(
                          "reason":ctx.tr(&format!("msg.modules.blockcheck.{why}"))}),
             );
         }
-        let last = addrs.last().map(|a| a.ip());
-        timeout(DEADLINE, race(target, addrs))
-            .await
-            .unwrap_or(Ok((last, Verdict::Failed("timeout"))))?
+        race(target, addrs).await?
     };
     let (status, reason) = result.detail(ctx, ip);
     let mut row = json!({"target":target, "status":status, "ip":ip,
@@ -255,6 +248,9 @@ mod tests {
     #[test]
     fn distinguishes_refusals_and_challenges() {
         let mut headers = HeaderMap::new();
+        for code in [401, 404, 429, 503] {
+            assert_eq!(header_result(code, &headers), Some(Verdict::Http(code)));
+        }
         assert_eq!(header_result(403, &headers), Some(Verdict::Denied(403)));
         headers.insert("Cf-Mitigated", "Challenge".parse().unwrap());
         assert_eq!(header_result(403, &headers), Some(Verdict::Challenge(403)));
