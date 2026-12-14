@@ -63,7 +63,8 @@ impl Upload {
         if !args.first().is_some_and(|s| s.starts_with('@')) {
             let (action, canonical) = crate::resolve(&args)?;
             args = canonical;
-            match action.key().as_str() {
+            let key = action.key();
+            match key.as_str() {
                 "config.export" => {
                     if let Some(i) = file_flag(&args)? {
                         target = Some(args.remove(i));
@@ -78,12 +79,18 @@ impl Upload {
                     );
                     args[2] = text.trim().into();
                 }
-                "lists.save" if file_flag(&args)?.is_none() => {
-                    args.extend(["--file".into(), "-".into()])
-                }
                 _ => (),
             }
-            if let Some(i) = input_index(action, &args)? {
+            let source = input_index(action, &args)?;
+            if key == "lists.save" {
+                let text = crate::lists::read_save_input(ctx, source.map(|i| args[i].as_str()))?;
+                input = Some(URL_SAFE_NO_PAD.encode(text));
+                if let Some(i) = source {
+                    args[i] = "-".into();
+                } else {
+                    args.extend(["--file".into(), "-".into()]);
+                }
+            } else if let Some(i) = source {
                 input = Some(URL_SAFE_NO_PAD.encode(read_input(&args[i])?));
                 args[i] = "-".into();
             }

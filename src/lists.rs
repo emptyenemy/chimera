@@ -404,6 +404,36 @@ fn edit(ctx: &Context, add: bool, name: &str, items: &[String], live: bool) -> R
     Ok(output)
 }
 
+/// A closed SSH input stream is not a request to erase a list. Only an
+/// explicitly chosen source (including --file -) may supply an empty list.
+pub(crate) fn read_save_input(ctx: &Context, source: Option<&str>) -> Result<String> {
+    const LIMIT: usize = 2 << 20;
+    let reader: Box<dyn Read> = match source {
+        None | Some("-") => Box::new(io::stdin()),
+        Some(path) => Box::new(File::open(path)?),
+    };
+    let mut bytes = Vec::new();
+    reader.take((LIMIT + 1) as u64).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() <= LIMIT,
+        if ctx.lang == "en" {
+            "List input exceeds 2 MiB"
+        } else {
+            "Размер списка превышает 2 МиБ"
+        }
+    );
+    let text = String::from_utf8(bytes)?;
+    ensure!(
+        source.is_some() || !text.trim().is_empty(),
+        if ctx.lang == "en" {
+            "Empty stdin. List unchanged. To clear it, specify --file - with empty input."
+        } else {
+            "В stdin нет данных. Список не изменён. Для очистки укажите --file - с пустым вводом."
+        }
+    );
+    Ok(text)
+}
+
 fn save_from_args(ctx: &Context, args: &[String], live: bool) -> Result<Value> {
     let usage = "lists save NAME [--file FILE] [--if-hash SHA256]";
     let (mut name, mut source, mut expected) = (None, None, None);
@@ -425,14 +455,7 @@ fn save_from_args(ctx: &Context, args: &[String], live: bool) -> Result<Value> {
     }
     let name = name.context(usage)?;
     path(ctx, name)?;
-    let text = match source {
-        None | Some("-") => {
-            let mut input = String::new();
-            io::stdin().read_to_string(&mut input)?;
-            input
-        }
-        Some(source) => fs::read_to_string(source)?,
-    };
+    let text = read_save_input(ctx, source)?;
     let _lock = lock(ctx)?;
     save_locked(
         ctx,
