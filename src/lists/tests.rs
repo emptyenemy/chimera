@@ -322,3 +322,119 @@ fn import_cannot_overwrite_a_list_created_after_the_preview() -> Result<()> {
     assert_eq!(read_raw(&ctx, "fresh")?, "first.org\n");
     Ok(())
 }
+
+#[test]
+fn catalog_matches_spaced_names_and_aliases_offline() -> Result<()> {
+    let (_dir, ctx) = fixture();
+    for (query, name) in [
+        ("YouTube   Music", "youtube"),
+        ("Ютуб Мьюзик", "youtube"),
+        ("СТИМ", "steam"),
+        ("Apple Music", "apple-music"),
+        ("Google Gemini", "google-gemini"),
+        ("Chat GPT", "openai"),
+        ("Тик Ток", "tiktok"),
+        ("X", "x"),
+    ] {
+        let found = call(&ctx, &["find", query])?;
+        assert_eq!(found[0]["name"], name, "{query}");
+    }
+    assert!(ctx.root.read_dir()?.next().is_none());
+    save_raw(&ctx, "chatgpt", "local.example\n")?;
+    let found = call(&ctx, &["find", "ChatGPT"])?;
+    assert_eq!(found[0]["name"], "chatgpt");
+    assert_eq!(found[0]["local"], true);
+    assert_eq!(found[1]["name"], "openai");
+    Ok(())
+}
+
+#[test]
+fn domain_search_matches_real_suffixes_and_prefers_specialized_lists() -> Result<()> {
+    let (_dir, ctx) = fixture();
+    for (query, name) in [
+        ("https://music.YOUTUBE.com:443/watch?v=42", "youtube"),
+        ("store.steampowered.com/path", "steam"),
+        ("https://a:b@web.whatsapp.com/#private", "whatsapp"),
+        ("//discord.com.", "discord"),
+        ("chatgpt.com:443", "openai"),
+    ] {
+        let found = call(&ctx, &["find", query])?;
+        assert_eq!(found[0]["name"], name, "{query}");
+        assert!(!found.to_string().contains("private"));
+    }
+    for query in [
+        "notwhatsapp.com",
+        "notyoutube.com",
+        "youtube.com.example.org",
+        "https://example.invalid/youtube.com",
+        "file:///etc/hosts",
+        "https://",
+    ] {
+        assert_eq!(call(&ctx, &["find", query])?, json!([]), "{query}");
+    }
+    save_raw(&ctx, "whatsapp", "other.example\n")?;
+    let found = call(&ctx, &["find", "web.whatsapp.com"])?;
+    assert!(found[0].get("local").is_none());
+    save_raw(&ctx, "whatsapp", "whatsapp.com\n")?;
+    let found = call(&ctx, &["find", "web.whatsapp.com"])?;
+    assert_eq!(found[0]["local"], true);
+    Ok(())
+}
+
+#[test]
+fn text_summary_preserves_complete_json_and_avoids_file_replacement() -> Result<()> {
+    let (_dir, mut ctx) = fixture();
+    let args = ["lists", "find", "apple"].map(String::from);
+    let data = run(&ctx, &args)?;
+    assert!(data[0]["domains"].as_array().unwrap().len() > 1000);
+    for lang in ["ru", "en"] {
+        ctx.lang = lang.into();
+        let summary = render(&ctx, &args, &data);
+        assert!(summary.lines().count() <= 15);
+        assert!(summary.lines().all(|line| line.chars().count() <= 60));
+        assert!(summary.contains("apple  ·  v2fly"));
+        assert!(summary.contains("chimera lists import-service apple"));
+        assert!(summary.contains("--json"));
+        let empty = render(&ctx, &args, &json!([]));
+        assert!(empty.contains(if lang == "ru" {
+            "Совпадений нет"
+        } else {
+            "No matching services"
+        }));
+    }
+    save_raw(&ctx, "apple", "apple.com\n192.0.2.0/24\n")?;
+    let data = run(&ctx, &args)?;
+    let summary = render(&ctx, &args, &data);
+    assert!(summary.contains("1 domain"));
+    assert!(summary.contains("1 subnet"));
+    assert!(summary.contains("chimera lists show apple"));
+    assert!(!summary.contains("import-service"));
+    assert_eq!(data[0]["networks"], json!(["192.0.2.0/24"]));
+    Ok(())
+}
+
+#[test]
+fn cli_search_previews_queried_host_without_printing_url_secrets() -> Result<()> {
+    let (_dir, ctx) = fixture();
+    let args = [
+        "lists",
+        "find",
+        "https://u:PRIVATE@store.steampowered.com:443/a?secret=PRIVATE",
+    ]
+    .map(String::from);
+    let summary = render(&ctx, &args, &run(&ctx, &args)?);
+    assert!(
+        summary
+            .lines()
+            .nth(1)
+            .unwrap()
+            .trim_start()
+            .starts_with("steampowered.com")
+    );
+    assert!(!summary.contains("PRIVATE"));
+    let args = ["lists", "find", "Ватсап"].map(String::from);
+    let summary = render(&ctx, &args, &run(&ctx, &args)?);
+    assert!(summary.contains("whatsapp.com"));
+    assert!(summary.contains("whatsapp.net"));
+    Ok(())
+}

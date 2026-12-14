@@ -56,6 +56,115 @@ fn report(ctx: &Context, row: &Value, out: &mut Vec<String>) {
     }
 }
 
+fn find_summary(ctx: &Context, query: &str, data: &Value) -> String {
+    let en = ctx.lang == "en";
+    let rows = items(data);
+    let Some(first) = rows.first() else {
+        return if en {
+            "No matching services. Try a name or domain.\n  chimera lists find discord.com"
+        } else {
+            "Совпадений нет. Введите название сервиса или домен.\n  chimera lists find discord.com"
+        }
+        .into();
+    };
+    let mut out = Vec::new();
+    for row in rows {
+        let name = row["name"].as_str().unwrap_or_default();
+        let source = if row["local"] == true {
+            if en { "local" } else { "мой список" }
+        } else {
+            "v2fly"
+        };
+        let domains = items(&row["domains"]);
+        let networks = items(&row["networks"]);
+        let mut line = format!(
+            "{name}  ·  {source}  ·  {}",
+            ctx.trn("cli.lists.n_domains", domains.len())
+        );
+        if !networks.is_empty() {
+            line.push_str(&format!(
+                "  ·  {}",
+                ctx.trn("cli.lists.n_networks", networks.len())
+            ));
+        }
+        out.push(line);
+        if out.len() == 1 {
+            let samples = examples(query, name, domains, networks);
+            if !samples.is_empty() {
+                out.push(format!("  {samples}"));
+            }
+        }
+    }
+    let name = first["name"].as_str().unwrap_or_default();
+    if super::valid_name(name) && !name.starts_with('-') {
+        let action = if first["local"] == true {
+            "show"
+        } else {
+            "import-service"
+        };
+        out.push(format!("\n  chimera lists {action} {name}"));
+    }
+    out.push(
+        if en {
+            "Full results with --json"
+        } else {
+            "Все адреса — с флагом --json"
+        }
+        .into(),
+    );
+    out.join("\n")
+}
+
+// Keep SSH output short even for catalogs with thousands of entries.
+// Prefer recognizable example domains without changing the order in JSON.
+fn examples(query: &str, name: &str, domains: &[Value], networks: &[Value]) -> String {
+    let brand = name.to_ascii_lowercase();
+    let host = super::services::host_query(query);
+    let mut candidates = domains
+        .iter()
+        .chain(networks)
+        .filter_map(Value::as_str)
+        .filter(|s| {
+            s.len() <= 52
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b".-:/_".contains(&c))
+        })
+        .collect::<Vec<_>>();
+    candidates.sort_by_key(|s| {
+        if host.as_ref().is_some_and(|h| {
+            h.strip_suffix(*s)
+                .is_some_and(|p| p.is_empty() || p.ends_with('.'))
+        }) {
+            return 0;
+        }
+        if let Some((label, "com" | "net" | "org")) = s.split_once('.') {
+            if label == brand {
+                return 1;
+            }
+            if label.starts_with(&brand) && !label.contains('-') {
+                return 2;
+            }
+        }
+        if s.starts_with(&brand) { 3 } else { 4 }
+    });
+    let mut samples = Vec::new();
+    let mut used = 0;
+    for entry in candidates {
+        if used + entry.len() <= 52 {
+            used += entry.len() + 2;
+            samples.push(entry);
+            if samples.len() == 3 {
+                break;
+            }
+        }
+    }
+    let mut line = samples.join(", ");
+    if !line.is_empty() && samples.len() < domains.len() + networks.len() {
+        line.push_str(" …");
+    }
+    line
+}
+
 pub fn render(ctx: &Context, args: &[String], data: &Value) -> String {
     let tr = |key: &str| ctx.tr(&format!("cli.lists.{key}"));
     let arg = |i: usize| args.get(i).map_or("", String::as_str);
@@ -72,36 +181,44 @@ pub fn render(ctx: &Context, args: &[String], data: &Value) -> String {
     };
     let mut out = vec![];
     match arg(1) {
-        "find" => {
-            return items(data)
-                .iter()
-                .map(|s| {
-                    format!(
-                        "{} · {}\n{}",
-                        s["name"].as_str().unwrap_or_default(),
-                        if s["local"] == true {
-                            "Chimera"
-                        } else {
-                            "v2fly"
-                        },
-                        items(&s["domains"])
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .collect::<Vec<_>>()
-                            .join("\n")
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n");
+        "find" => return find_summary(ctx, arg(2), data),
+        "import-service" => {
+            let created = tr("created").replace("{name}", arg(2));
+            let count = ctx.trn(
+                "cli.lists.n_domains",
+                data["count"].as_u64().unwrap_or(0) as usize,
+            );
+            out.push(format!("{created}  {count}"));
+            out.push(format!("  chimera lists show {}", arg(2)));
         }
-        "import-service" => return format!("{} · {}", arg(2), data["count"]),
         "show" if data.is_array() => {
-            for row in items(data) {
-                out.push(format!(
-                    "{}: {}",
-                    row["name"].as_str().unwrap_or_default(),
-                    row["count"]
-                ));
+            let rows = items(data);
+            let width = rows
+                .iter()
+                .filter_map(|row| row["name"].as_str())
+                .map(str::len)
+                .max()
+                .unwrap_or_default()
+                .clamp(6, 28);
+            if !rows.is_empty() {
+                let (title, total) = if ctx.lang == "en" {
+                    ("List", "Entries")
+                } else {
+                    ("Список", "Записей")
+                };
+                out.push(format!("  {title:<width$}  {total:>7}"));
+            }
+            for row in rows {
+                let name = row["name"].as_str().unwrap_or_default();
+                let count = row["count"].as_u64().unwrap_or(0);
+                let mut line = format!("  {name:<width$}  {count:>7}");
+                for (key, label) in [("winws", "zapret"), ("proxy", "proxy"), ("hosts", "hosts")] {
+                    if row[key] == true {
+                        line.push_str("  ");
+                        line.push_str(label);
+                    }
+                }
+                out.push(line);
             }
         }
         "show" => out.push(joined("domains", "\n", "empty")),

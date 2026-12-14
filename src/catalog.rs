@@ -97,6 +97,14 @@ pub fn resolve(args: &[String]) -> Result<(&'static Action, Vec<String>)> {
     if !act.name.is_empty() {
         result.push(act.name.clone());
     }
+    if act.group == "lists"
+        && act.name == "find"
+        && args.len() > skip + 1
+        && args[skip..].iter().all(|word| !word.starts_with("--"))
+    {
+        result.push(args[skip..].join(" "));
+        return Ok((act, result));
+    }
     let mut remaining = args[skip..].iter();
     let mut flags = Vec::new();
     let mut positional = act.args.iter().filter(|x| !x.flag).peekable();
@@ -158,6 +166,11 @@ mod tests {
     }
     #[test]
     fn canonical_arguments() {
+        assert_eq!(
+            parse("lists find YouTube Music").unwrap(),
+            ["lists", "find", "YouTube Music"]
+        );
+        assert!(parse("lists find YouTube --bad").is_err());
         assert!(parse("check --only=local foo").is_err());
         assert_eq!(
             parse("check foo --only=local").unwrap(),
