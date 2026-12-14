@@ -49,7 +49,7 @@ pub fn asset_name(version: &str) -> String {
         "-cli"
     };
     format!(
-        "Chimera-{version}-rust-{}-{}{suffix}.zip",
+        "Chimera-{version}-{}-{}{suffix}.zip",
         std::env::consts::OS,
         std::env::consts::ARCH
     )
@@ -170,7 +170,15 @@ fn best_release(records: &[Value], beta: bool) -> Option<(Version, &Value, Asset
             {
                 return None;
             }
-            let asset = Asset::find(record, &asset_name(&v.to_string()))?;
+            let name = asset_name(&v.to_string());
+            let asset = Asset::find(record, &name).or_else(|| {
+                // Only the original 2.0.0 release used the transitional name.
+                if v == Version::new(2, 0, 0) {
+                    Asset::find(record, &name.replacen("2.0.0-", "2.0.0-rust-", 1))
+                } else {
+                    None
+                }
+            })?;
             Some((v, record, asset))
         })
         .max_by(|a, b| a.0.cmp_precedence(&b.0))

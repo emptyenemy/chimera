@@ -21,6 +21,31 @@ fn release(tag: &str) -> Value {
 }
 
 #[test]
+fn new_archives_use_platform_names_and_keep_the_original_release_readable() {
+    let platform = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    let flavor = if cfg!(feature = "desktop") {
+        ""
+    } else {
+        "-cli"
+    };
+    assert_eq!(
+        asset_name("2.0.1"),
+        format!("Chimera-2.0.1-{platform}{flavor}.zip")
+    );
+    let old_name = format!("Chimera-2.0.0-rust-{platform}{flavor}.zip");
+    let mut old = release("v2.0.0");
+    old["assets"][0]["name"] = json!(old_name);
+    old["assets"][0]["browser_download_url"] =
+        json!(format!("{REPO}/releases/download/v2.0.0/{old_name}"));
+    let mut releases = vec![old];
+    assert!(best_release(&releases, false).unwrap().2.verified());
+    releases.push(release("v2.0.1"));
+    let (version, _, asset) = best_release(&releases, false).unwrap();
+    assert_eq!(version, Version::new(2, 0, 1));
+    assert!(asset.verified());
+}
+
+#[test]
 fn matches_only_our_native_flavor_and_channel() {
     let mut draft = release("v5.0.0");
     draft["draft"] = json!(true);

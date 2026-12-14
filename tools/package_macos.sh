@@ -15,7 +15,7 @@ resources="$contents/Resources/Chimera"
 mkdir -p "$resources" "$contents/MacOS" "$stage/Chimera.iconset"
 test "$(uname -m)" = arm64
 arch=$(rustc -vV | awk '/^host:/{print $2}' | cut -d- -f1)
-ditto -x -k "target/dist/Chimera-$version-rust-macos-$arch.zip" "$resources"
+ditto -x -k "target/dist/Chimera-$version-macos-$arch.zip" "$resources"
 mv "$resources/chimera" "$contents/MacOS/chimera"
 chmod +x "$contents/MacOS/chimera"
 lipo "$contents/MacOS/chimera" -verify_arch arm64
@@ -47,4 +47,4 @@ codesign --verify --strict "$app"
 HOME="$stage/test-home" "$contents/MacOS/chimera" lists validate --json >"$stage/check.json"
 test -f "$stage/test-home/Library/Application Support/Chimera/assets/zapret-mac/general.txt"
 codesign --verify --strict "$app"
-ditto -c -k --keepParent "$app" "target/dist/Chimera-$version-rust-macos-arm64.app.zip"
+ditto -c -k --keepParent "$app" "target/dist/Chimera-$version-macos-arm64.app.zip"

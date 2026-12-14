@@ -6,7 +6,7 @@ test "$(uname -sm)" = "Linux x86_64"
 version=$(awk -F '"' '/^version = /{print $2; exit}' Cargo.toml)
 stage=$(mktemp -d "$PWD/target/appimage.XXXXXX")
 trap 'find "$stage" -depth -delete' EXIT
-name="Chimera-$version-rust-linux-x86_64"
+name="Chimera-$version-linux-x86_64"
 unzip -q "target/dist/$name.zip" -x chimera -d "$stage/defaults"
 export APPIMAGE_EXTRACT_AND_RUN=1
 frontend/node_modules/.bin/tauri bundle --ci --bundles appimage \

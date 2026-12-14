@@ -149,8 +149,12 @@ const platform = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
               : "")
     )
 function download(release: Release | null, suffix: string) {
-  return release?.assets.find(
-    (a) => a.name.startsWith("Chimera-") && a.name.endsWith("-rust-" + suffix)
+  if (!release) return
+  const version = release.tag_name.replace(/^v/, "")
+  const find = (name: string) => release.assets.find((a) => a.name === name)
+  return (
+    find(`Chimera-${version}-${suffix}`) ??
+    (version === "2.0.0" ? find(`Chimera-2.0.0-rust-${suffix}`) : undefined)
   )
 }
 
@@ -207,7 +211,7 @@ type Release = {
 }
 
 function releaseVersion(release: Release | null) {
-  return release?.tag_name || "v2.0.0"
+  return release?.tag_name || "v2.0.1"
 }
 
 function useRelease() {
