@@ -131,17 +131,25 @@ fn instances() -> Result<System> {
     if cfg!(test) {
         return Ok(system);
     }
-    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing());
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().without_tasks(),
+    );
     let pids = system
         .processes()
         .iter()
         .filter(|(_, p)| p.name().eq_ignore_ascii_case(EXE))
         .map(|(id, _)| *id)
         .collect::<Vec<_>>();
+    if pids.is_empty() {
+        return Ok(system);
+    }
     system.refresh_processes_specifics(
         ProcessesToUpdate::Some(&pids),
         true,
         ProcessRefreshKind::nothing()
+            .without_tasks()
             .with_exe(UpdateKind::Always)
             .with_cmd(UpdateKind::Always),
     );

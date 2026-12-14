@@ -238,10 +238,12 @@ pub(super) fn call(stream: TcpStream, info: &Discovery, payload: &Value) -> Resu
         bytes.len()
     )?;
     stream.write_all(&bytes)?;
-    let wait = if payload["args"][0] == "fix" && payload["args"][1] == "run" {
-        3600
-    } else {
-        600
+    let wait = match (payload["args"][0].as_str(), payload["args"][1].as_str()) {
+        (Some("fix"), Some("run")) => 3600,
+        (Some("@hello" | "@show" | "status"), _)
+        | (Some("trial" | "tg" | "proxy" | "winws"), Some("state"))
+        | (Some("fix"), Some("status")) => 8,
+        _ => 600,
     };
     let mut reply = response(&mut socket, Duration::from_secs(wait))?;
     ensure!(

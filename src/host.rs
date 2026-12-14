@@ -84,7 +84,11 @@ pub fn control(ctx: &Context, command: &str) -> Result<Value> {
     let old_pid = previous.as_ref().and_then(|v| v["pid"].as_u64());
     let mut child = None;
     match command {
-        "start" if previous.is_some() => return Ok(json!({"running":true,"started":false})),
+        "start" if previous.is_some() => {
+            if previous.as_ref().is_some_and(|s| s["ready"] == true) {
+                return Ok(json!({"running":true,"started":false}));
+            }
+        }
         "start" => child = Some(spawn(ctx, "--headless")?),
         "stop" if previous.is_none() => return Ok(json!({"running":false})),
         "stop" | "restart" => {
@@ -106,10 +110,12 @@ pub fn control(ctx: &Context, command: &str) -> Result<Value> {
                 None if command == "stop" => return Ok(json!({"running":false})),
                 Some(status)
                     if command != "stop"
-                        && status["pid"].as_u64() != old_pid
-                        && status["ready"] != false =>
+                        && (command == "start" || status["pid"].as_u64() != old_pid)
+                        && status["ready"] == true =>
                 {
-                    return Ok(json!({"running":true,"started":true}));
+                    return Ok(
+                        json!({"running":true,"started":child.is_some() || command=="restart"}),
+                    );
                 }
                 _ => (),
             }

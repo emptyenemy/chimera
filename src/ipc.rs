@@ -20,16 +20,15 @@ use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime};
 use tempfile::NamedTempFile;
+use tokio::sync::oneshot;
 
 const MAX_FILE: usize = 2 << 20;
 const MAX_REQUEST: usize = 4 << 20; // room for base64 and the command itself
 const MAX_RESPONSE: usize = 16 << 20;
 const MAX_CLIENTS: usize = 16;
-const POLL: Duration = Duration::from_millis(32);
 
 #[derive(Serialize, Deserialize)]
 struct Discovery {
@@ -136,8 +135,47 @@ pub struct Server {
     _lock: File,
     info: Arc<Discovery>,
     path: PathBuf,
-    quit: Arc<AtomicBool>,
+    quit: Option<oneshot::Sender<()>>,
     worker: Option<JoinHandle<()>>,
+}
+
+// Keep blocking commands on their own threads. Stop accepting requests before
+// draining active work so an idle socket cannot keep the listener alive.
+async fn accept_clients(
+    listener: tokio::net::TcpListener,
+    mut stopped: oneshot::Receiver<()>,
+    context: Arc<Context>,
+    info: Arc<Discovery>,
+) -> Vec<JoinHandle<()>> {
+    let mut workers: Vec<JoinHandle<()>> = Vec::new();
+    loop {
+        let accepted = tokio::select! {
+            biased;
+            _ = &mut stopped => break,
+            result = listener.accept() => result,
+        };
+        let Ok((socket, _)) = accepted else {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            continue;
+        };
+        workers.retain(|w| !w.is_finished());
+        if workers.len() >= MAX_CLIENTS {
+            continue;
+        }
+        let Ok(socket) = socket.into_std() else {
+            continue;
+        };
+        let (ctx, info) = (context.clone(), info.clone());
+        if let Ok(job) = thread::Builder::new()
+            .name("chimera-rpc".into())
+            .spawn(move || {
+                let _ = wire::serve(socket, &ctx, &info);
+            })
+        {
+            workers.push(job);
+        }
+    }
+    workers
 }
 
 impl Server {
@@ -161,43 +199,32 @@ impl Server {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         listener.set_nonblocking(true)?;
         let info = Arc::new(Discovery::new(listener.local_addr()?.port())?);
-        let mut server = Self {
-            _lock: lock,
-            info: info.clone(),
-            path,
-            quit: Arc::new(AtomicBool::new(false)),
-            worker: None,
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .enable_time()
+            .build()?;
+        let listener = {
+            let _guard = runtime.enter();
+            tokio::net::TcpListener::from_std(listener)?
         };
-        let quit = server.quit.clone();
+        let (quit, stopped) = oneshot::channel();
         let context = Arc::new(ctx.clone());
+        let shared = info.clone();
         let worker = thread::Builder::new()
             .name("chimera-control".into())
             .spawn(move || {
-                let mut workers: Vec<JoinHandle<()>> = Vec::new();
-                while !quit.load(Ordering::Acquire) {
-                    workers.retain(|w| !w.is_finished());
-                    match listener.accept() {
-                        Ok((socket, _)) if workers.len() < MAX_CLIENTS => {
-                            let (ctx, info) = (context.clone(), info.clone());
-                            if let Ok(job) = thread::Builder::new()
-                                .name("chimera-rpc".into())
-                                .spawn(move || {
-                                    let _ = wire::serve(socket, &ctx, &info);
-                                })
-                            {
-                                workers.push(job);
-                            }
-                        }
-                        Ok(_) => (), // busy; drop socket rather than block the listener
-                        Err(_) => thread::park_timeout(POLL),
-                    }
-                }
-                drop(listener);
-                for job in workers {
+                let active = runtime.block_on(accept_clients(listener, stopped, context, shared));
+                for job in active {
                     let _ = job.join();
                 }
             })?;
-        server.worker = Some(worker);
+        let server = Self {
+            _lock: lock,
+            info,
+            path,
+            quit: Some(quit),
+            worker: Some(worker),
+        };
         server.info.write(&server.path)?;
         Ok(server)
     }
@@ -205,9 +232,10 @@ impl Server {
     /// Stop accepting work, then wait for in-flight calls. Keep the instance
     /// lock through any rollbacks the caller still needs to perform.
     pub fn drain(&mut self) {
-        self.quit.store(true, Ordering::Release);
+        if let Some(quit) = self.quit.take() {
+            let _ = quit.send(());
+        }
         if let Some(worker) = self.worker.take() {
-            worker.thread().unpark();
             let _ = worker.join();
         }
     }
