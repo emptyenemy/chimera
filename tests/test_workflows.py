@@ -1,44 +1,85 @@
-"""Workflow релиза: скрипты tools/*.py печатают по-русски, а консоль раннера
-windows-latest — cp1252. Без PYTHONUTF8 первый же print() падает с
-UnicodeEncodeError, и сборка не доходит даже до Nuitka."""
-
-import re
+"""Contract for the release workflow and its GUI-only assets."""
+import importlib.util
+import zipfile
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
-RELEASE = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
+WORKFLOWS = ROOT / ".github" / "workflows"
+RELEASE = (WORKFLOWS / "release.yml").read_text(encoding="utf-8")
+RUST = (WORKFLOWS / "rust.yml").read_text(encoding="utf-8")
+spec = importlib.util.spec_from_file_location("gui_archives", ROOT / ".github" / "gui" / "archives.py")
+archives = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(archives)
+VERSION = "3.2.1"
+EXPECTED = {
+    "Chimera-3.2.1-windows-x86_64.zip": "Chimera.exe",
+    "Chimera-3.2.1-linux-x86_64.zip": "chimera",
+    "Chimera-3.2.1-macos-arm64.app.zip": "Chimera.app/Contents/MacOS/chimera",
+}
 
 
-def test_release_job_runs_python_in_utf8():
-    job_env = re.search(r"\n  build:\n(?:    .*\n)*?    env:\n((?:      .*\n)+)", RELEASE)
-    assert job_env, "у задачи build нет env уровня задачи"
-    assert re.search(r'PYTHONUTF8:\s*"1"', job_env.group(1))
+def test_only_tag_dispatch_can_publish():
+    assert "workflow_dispatch:" in RELEASE
+    assert "uses: ./.github/workflows/rust.yml" in RELEASE
+    assert "workflow_call:" in RUST
+    assert "github.ref_type == 'tag'" in RELEASE
+    assert "needs: verify" in RELEASE
+    assert RELEASE.index("python3 .github/gui/archives.py") < RELEASE.index("gh release create")
+    assert "--verify-tag" in RELEASE and "--notes-file" in RELEASE
+    assert "--clobber" not in RELEASE
+    assert "contents: write" not in RUST
 
 
-def test_release_notes_carry_sha256_of_the_archive():
-    # хеш считается уже после сборки архива и попадает в описание релиза: по нему
-    # можно сверить скачанный zip; описание берётся из заметок этой версии
-    assert "sha256sum" in RELEASE
-    assert RELEASE.index("make_archive") < RELEASE.index("sha256sum") < RELEASE.index("gh release create")
-    assert "--notes-file" in RELEASE and "--checksums checksums.txt" in RELEASE
-    assert "tools/release_notes.py" in RELEASE and "--generate-notes" not in RELEASE
-    assert "cd archives && sha256sum Chimera-*-win64*.zip" in RELEASE
-    assert 'gh release create "$GITHUB_REF_NAME" "${zips[@]}"' in RELEASE
-    assert "needs: build" in RELEASE
-    for flavor in ("qt", "web", "cli"):
-        assert f"flavor: {flavor}" in RELEASE
-    assert "--flavor ${{ matrix.flavor }}" in RELEASE
+def test_native_build_checks_one_gui_archive_per_runner():
+    assert "os: [ubuntu-22.04, windows-latest, macos-15]" in RUST
+    assert RUST.index("cargo test") < RUST.index(".github/gui/prepare.py") < RUST.index("--example package")
+    assert RUST.index("tools/package_macos.sh") < RUST.index("archives.py --stage")
+    assert RUST.index("archives.py --stage") < RUST.index("actions/upload-artifact")
+    assert "path: ${{ steps.gui.outputs.archive }}" in RUST
+    assert "PYTHONUTF8:" in RUST
+    assert "matrix.flavor" not in RUST
+    for extra in ("*.zip", "-cli.zip", "AppImage", "SHA256SUMS", "package_appimage", "checksums.txt"):
+        assert extra not in RUST + RELEASE
+    for name in EXPECTED:
+        assert name.replace(VERSION, "$version") in RELEASE
 
 
-def test_release_runs_tools_scripts():
-    # проверка выше имеет смысл, пока скрипты tools/ запускаются в этом workflow
-    assert "tools/fetch_bins.py" in RELEASE
-    assert "tools/smoke_build.py" in RELEASE
+def populate(folder):
+    for name, exe in EXPECTED.items():
+        with zipfile.ZipFile(folder / name, "w") as archive:
+            archive.writestr(exe, b"fixture")
+            if ".app/" in exe:
+                archive.writestr("Chimera.app/Contents/Info.plist", b"fixture")
 
 
-def test_release_installs_node_before_build_bat():
-    # build.bat собирает новый фронт (npm ci + npm run build), а без node молча пропускает
-    assert RELEASE.index("actions/setup-node") < RELEASE.index("call build.bat")
+def test_gui_archive_set(tmp_path):
+    populate(tmp_path)
+    archives.check_set(tmp_path, VERSION)
+    (tmp_path / next(iter(EXPECTED))).unlink()
+    with pytest.raises(ValueError):
+        archives.check_set(tmp_path, VERSION)
+
+
+@pytest.mark.parametrize("extra", [
+    "Chimera-3.2.1-linux-x86_64.AppImage", "Chimera-3.2.1-linux-x86_64-cli.zip",
+    "Chimera-3.2.1-macos-aarch64.zip", "SHA256SUMS", "other.txt",
+])
+def test_rejects_unexpected_release_files(tmp_path, extra):
+    populate(tmp_path)
+    (tmp_path / extra).touch()
+    with pytest.raises(ValueError):
+        archives.check_set(tmp_path, VERSION)
+
+
+@pytest.mark.parametrize("extra", ["tools/chimera-cli", "bin/Chimera-cli.exe", "cli.zip"])
+def test_rejects_second_binary_inside_zip(tmp_path, extra):
+    populate(tmp_path)
+    with zipfile.ZipFile(tmp_path / next(iter(EXPECTED)), "a") as archive:
+        archive.writestr(extra, b"fixture")
+    with pytest.raises(ValueError):
+        archives.check_set(tmp_path, VERSION)
 
 
 def test_ci_checks_new_frontend():

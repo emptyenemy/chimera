@@ -1,146 +1,63 @@
-# Только вручную: проверка трёх сборок без публикации (запуск на теге — с публикацией).
-# Обычный выпуск — локально, tools/release_local.py: пуш тега этот workflow не запускает.
 name: Release
 
+# Manual only. A branch run validates the three ZIPs without publishing.
 on:
   workflow_dispatch:
-    inputs:
-      version:
-        description: "Версия для проверки сборок без публикации (например, 1.0.1)"
-        required: false
-        type: string
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
-    runs-on: windows-latest
-    timeout-minutes: 90
-    env:
-      PYTHONUTF8: "1"
-      PYTHONIOENCODING: utf-8
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - flavor: qt
-            folder: Chimera
-            suffix: ""
-          - flavor: web
-            folder: Chimera-web
-            suffix: -web
-          - flavor: cli
-            folder: Chimera-cli
-            suffix: -cli
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
-      - name: Зависимости
-        run: python -m pip install -r requirements-dev.txt
-      - name: Версия и проверка заметок
-        id: ver
-        env:
-          BUILD_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
-        shell: bash
-        run: |
-          if [[ -n "$BUILD_VERSION" ]]; then
-            python tools/set_version.py "$BUILD_VERSION"
-            python tools/release_notes.py "$BUILD_VERSION" --output release-notes-preview.txt
-            echo "version=${BUILD_VERSION#v}" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "26"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Бинарники
-        run: python tools/fetch_bins.py
-      - uses: actions/cache/restore@v6
-        id: nuitka-cache
-        with:
-          path: ~\AppData\Local\Nuitka\Nuitka\Cache
-          key: nuitka-${{ runner.os }}-py313-${{ matrix.flavor }}-${{ hashFiles('requirements.txt', 'requirements-dev.txt') }}
-          restore-keys: nuitka-${{ runner.os }}-py313-${{ matrix.flavor }}-
-      - name: Сборка
-        shell: cmd
-        run: call build.bat ${{ matrix.flavor }}
-      - name: Сохранить кэш компиляции
-        if: steps.nuitka-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: ~\AppData\Local\Nuitka\Nuitka\Cache
-          key: ${{ steps.nuitka-cache.outputs.cache-primary-key }}
-      - name: Версия готового exe
-        run: '& .\build\${{ matrix.folder }}\Chimera.exe --version'
-      - name: Дымовой тест сборки
-        run: python tools/smoke_build.py build\${{ matrix.folder }} --flavor ${{ matrix.flavor }} --full
-      - name: Запуск двойным кликом без консоли и настроек
-        if: matrix.flavor != 'cli'
-        run: python tools/smoke_launch.py build\${{ matrix.folder }} --flavor ${{ matrix.flavor }}
-      - name: Архив
-        if: steps.ver.outputs.version != ''
-        run: python -c "import shutil; shutil.make_archive('Chimera-${{ steps.ver.outputs.version }}-win64${{ matrix.suffix }}', 'zip', root_dir='build', base_dir='${{ matrix.folder }}')"
-      - name: Проверка распакованного архива
-        if: steps.ver.outputs.version != ''
-        run: python tools/verify_archive.py "Chimera-${{ steps.ver.outputs.version }}-win64${{ matrix.suffix }}.zip" --flavor ${{ matrix.flavor }} --version ${{ steps.ver.outputs.version }}
-      - uses: actions/upload-artifact@v7
-        if: steps.ver.outputs.version != ''
-        with:
-          name: release-${{ matrix.flavor }}
-          path: Chimera-*-win64*.zip
-          if-no-files-found: error
+    uses: ./.github/workflows/rust.yml
 
-  release:
+  verify:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/') || inputs.version != ''
-    runs-on: windows-latest
-    timeout-minutes: 20
-    env:
-      PYTHONUTF8: "1"
-      BUILD_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || inputs.version }}
-      GH_TOKEN: ${{ github.token }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          pattern: release-*
+          pattern: gui-*
           merge-multiple: true
           path: archives
-      - uses: actions/setup-python@v7
+      - run: python3 .github/gui/archives.py
+
+  publish:
+    needs: verify
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
         with:
-          python-version: "3.13"
-      - name: Обновление настоящего архива 1.0.4
-        shell: bash
-        run: |
-          version="${BUILD_VERSION#v}"
-          python tools/verify_upgrade.py "archives/Chimera-${version}-win64.zip" --version "$version" --from-version 1.0.4
-          # сборки до 1.0.5 ищут архив по своему суффиксу: webview и lite переходят на web
-          for legacy in webview lite; do
-            cp "archives/Chimera-${version}-win64-web.zip" "archives/Chimera-${version}-win64-${legacy}.zip"
-          done
-          python tools/verify_upgrade.py "archives/Chimera-${version}-win64-web.zip" --version "$version" --from-version 1.0.4 --from-suffix=-webview
-      - name: Релиз
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: gui-*
+          merge-multiple: true
+          path: archives
+      - name: Publish only a new, matching release tag
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          shopt -s nullglob
-          zips=(archives/Chimera-*-win64*.zip)
-          [[ ${#zips[@]} == 5 ]] || exit 1
-          (cd archives && sha256sum Chimera-*-win64*.zip) > checksums.txt
-          python tools/release_notes.py "$GITHUB_REF_NAME" --checksums checksums.txt --output release-notes.txt
-          flags=(--title "Chimera $GITHUB_REF_NAME" --notes-file release-notes.txt)
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          set -euo pipefail
+          python3 .github/gui/archives.py
+          version=$(python3 -c 'import json; print(json.load(open("tauri.conf.json"))["version"])')
+          test "$GITHUB_REF_NAME" = "v$version"
+          python3 tools/release_notes.py "$version" --output release-notes.txt
+          zips=(
+            "archives/Chimera-$version-windows-x86_64.zip"
+            "archives/Chimera-$version-linux-x86_64.zip"
+            "archives/Chimera-$version-macos-arm64.app.zip"
+          )
+          flags=(--verify-tag --title "Chimera $GITHUB_REF_NAME" --notes-file release-notes.txt)
+          if [[ "$version" == *-* ]]; then flags+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" "${zips[@]}" "${flags[@]}"
