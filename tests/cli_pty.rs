@@ -177,24 +177,23 @@ fn ssh_terminal_navigation_resize_and_exit() -> io::Result<()> {
 }
 
 fn exercise_client(root: &Path, exit_key: u8) -> io::Result<()> {
-    let (mut master, slave) = pty()?;
-    resize(&slave, 100, 34)?;
-    let saved = settings(&slave)?;
+    let (mut master, slave) = pty().expect("allocate private PTY");
+    resize(&slave, 100, 34).expect("set initial size");
+    let saved = settings(&slave).expect("read initial termios");
     let mut cmd = binary(root);
     cmd.arg("tui")
         .env("SSH_CONNECTION", "192.0.2.1 1024 192.0.2.2 22")
         .stdin(slave.try_clone()?)
         .stdout(slave.try_clone()?)
         .stderr(slave.try_clone()?);
-    // SAFETY: the child owns a new session and acquires only its private PTY
-    // as controlling terminal. No allocation or locks between fork and exec.
+    // Isolate /dev/tty from the caller. Darwin revokes a controlling PTY
+    // when its session leader exits, before the parent can inspect termios.
+    // Keep the slave open as stdio and deliver the resize notification below.
+    // SAFETY: setsid does not allocate or acquire locks after fork.
     unsafe {
-        cmd.pre_exec(|| {
-            check(libc::setsid())?;
-            check(libc::ioctl(libc::STDIN_FILENO, libc::TIOCSCTTY as _, 0))
-        });
+        cmd.pre_exec(|| check(libc::setsid()));
     }
-    let app = Process(cmd.spawn()?);
+    let app = Process(cmd.spawn().expect("start TUI on private PTY"));
     expect(
         &mut master,
         &[
@@ -204,11 +203,17 @@ fn exercise_client(root: &Path, exit_key: u8) -> io::Result<()> {
             "connected to Chimera",
         ],
     )?;
-    assert_eq!(settings(&slave)?.c_lflag & (libc::ECHO | libc::ICANON), 0);
+    assert_eq!(
+        settings(&slave).expect("read raw-mode termios").c_lflag & (libc::ECHO | libc::ICANON),
+        0
+    );
 
     master.write_all(b"\x1b[B\x1b[B\r")?;
     expect(&mut master, &["pty-fixture"])?;
-    resize(&slave, 48, 14)?;
+    resize(&slave, 48, 14).expect("resize private terminal");
+    // SAFETY: only signal our unreaped child. No foreground process group
+    // is attached to this PTY, so the kernel does not send SIGWINCH for us.
+    check(unsafe { libc::kill(app.0.id().try_into().unwrap(), libc::SIGWINCH) })?;
     expect(&mut master, &["\x1b[14;", "pty-fixture"])?;
     master.write_all(b"\x1b[D")?;
     expect(&mut master, &["Overview"])?;
@@ -218,7 +223,7 @@ fn exercise_client(root: &Path, exit_key: u8) -> io::Result<()> {
     master.write_all(&[exit_key])?;
     expect(&mut master, &["\x1b[?2004l", "\x1b[?25h", "\x1b[?1049l"])?;
     assert!(app.wait()?);
-    let restored = settings(&slave)?;
+    let restored = settings(&slave).expect("read restored termios after TUI exit");
     assert_eq!(restored.c_lflag, saved.c_lflag);
     assert_eq!(restored.c_iflag, saved.c_iflag);
     assert_eq!(restored.c_oflag, saved.c_oflag);
