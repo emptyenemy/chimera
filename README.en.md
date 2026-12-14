@@ -25,7 +25,7 @@ Get the [latest release](https://github.com/emptyenemy/chimera/releases/latest).
 
 Search for a service in Lists and add it to zapret. Auto-setup can check availability before making changes. System changes require administrator privileges. To control modules from your phone, enable local network access in Settings → General and scan the QR code. Use only a trusted network because HTTP traffic is unencrypted.
 
-[Installation and builds](docs/RUST.md) · [Changes in 2.0](release-notes/2.0.0.en.md)
+[Installation and builds](docs/RUST.md) · [Changes in 2.0.1](release-notes/2.0.1.en.md)
 
 ## Features
 
