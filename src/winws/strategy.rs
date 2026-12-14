@@ -96,6 +96,16 @@ fn metadata(id: &str, text: &str, engine: &str) -> Value {
     meta
 }
 
+// An early bundle installed the retired example in persistent profiles.
+// Only skip the pristine file. Edited files and personal strategies survive.
+fn retired(id: &str, engine: &str, text: &str) -> bool {
+    use sha2::{Digest, Sha256};
+    engine == "zapret2"
+        && id.eq_ignore_ascii_case("default")
+        && crate::hex(&Sha256::digest(text.replace("\r\n", "\n").as_bytes()))
+            == "928258e307f8946d5479c49ad9ffe9f065e22bf902b14d0ec30c000b89938624"
+}
+
 pub(super) fn strategies(ctx: &Context, engine: &str) -> Result<Vec<Value>> {
     validate_engine(ctx, engine)?;
     let mut entries = Vec::new();
@@ -117,6 +127,9 @@ pub(super) fn strategies(ctx: &Context, engine: &str) -> Result<Vec<Value>> {
                 continue;
             }
             let text = fs::read_to_string(item.path())?;
+            if retired(id, engine, &text) {
+                continue;
+            }
             entries.push(metadata(id, text.trim_start_matches('\u{feff}'), engine));
         }
     }
@@ -145,6 +158,12 @@ fn get(ctx: &Context, engine: &str, id: &str) -> Result<Value> {
             .replace("{p0}", id)
     );
     let raw = fs::read_to_string(file)?;
+    ensure!(
+        !retired(id, engine, &raw),
+        "{}",
+        ctx.tr("err.winws.manager.strategy_was_not_found")
+            .replace("{p0}", id)
+    );
     let text = raw.trim_start_matches('\u{feff}');
     let meta = metadata(id, text, engine);
     let body = text

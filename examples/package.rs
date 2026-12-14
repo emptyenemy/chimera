@@ -82,6 +82,9 @@ const FLOWSEAL_FILES: &[(&str, &[u8])] = &[
     ),
 ];
 fn resource(name: &str) -> bool {
+    if name.eq_ignore_ascii_case("strategies/default.txt") {
+        return false;
+    }
     if FLOWSEAL_FILES.iter().any(|(path, _)| *path == name) {
         return true;
     }
@@ -325,6 +328,7 @@ mod tests {
     #[test]
     fn resources_are_limited_to_portable_defaults() {
         for name in [
+            "strategies/default.txt",
             "data/tgproxy.json",
             "bin/chimera.exe",
             "config.json",
@@ -388,6 +392,7 @@ mod tests {
                 .map(str::to_owned)
                 .collect::<BTreeSet<_>>()
         );
+        assert!(zip.by_name("strategies/default.txt").is_err());
         assert_eq!(zip.by_name(EXE)?.unix_mode().unwrap() & 0o777, 0o755);
         for name in ["LICENSE", TG_LICENSE, "versions.json", "data-manifest.json"] {
             assert!(zip.by_name(name)?.size() > 0);
