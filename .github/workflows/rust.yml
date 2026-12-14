@@ -45,14 +45,13 @@ jobs:
       - run: npm ci --prefix frontend
       - run: npm --prefix frontend run build
       - run: cargo fmt --all -- --check
-      - name: Test the original source, including CLI and TUI
-        run: cargo test --locked --release --all-targets
-      - name: Prepare the GUI entry point in the disposable checkout
-        run: python3 .github/gui/prepare.py
+      - run: cargo test --locked --release --all-targets
       - run: cargo run --locked --release --example package
+      - name: Exercise the built-in CLI of the desktop binary
+        run: python3 tools/check_cli_archive.py desktop
       - if: runner.os == 'macOS'
         run: bash tools/package_macos.sh
-      - name: Verify the native GUI ZIP and reject terminal commands
+      - name: Stage one ZIP with a single desktop and CLI executable
         id: gui
         run: python3 .github/gui/archives.py --stage ${{ runner.os }}
       - uses: actions/upload-artifact@v7

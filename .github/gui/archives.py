@@ -1,12 +1,9 @@
-"""One GUI archive per native runner, with a second check before publication."""
+"""One combined desktop and CLI archive per native runner, with a second check before publication."""
 import argparse
 import json
 import os
 import re
 import shutil
-import stat
-import subprocess
-import tempfile
 import zipfile
 from pathlib import Path
 
@@ -31,7 +28,7 @@ def filename(system, value):
     return f"Chimera-{value}-{TARGETS[system][0]}"
 
 
-def verify(path, system, *, execute=False):
+def verify(path, system):
     executable = TARGETS[system][1]
     with zipfile.ZipFile(path) as archive:
         files = [entry for entry in archive.infolist() if not entry.is_dir()]
@@ -48,30 +45,12 @@ def verify(path, system, *, execute=False):
                     or Path(name).name.lower() in {"chimera", "chimera-cli", "cli"}
                     or (entry.create_system == 3 and entry.external_attr >> 16 & 0o111)):
                 raise ValueError(f"Unexpected executable or nested archive: {name}")
-        if execute:
-            # Exercise only the native binary just built by this runner, with
-            # no access to the runner's display or existing Chimera profile.
-            with tempfile.TemporaryDirectory() as tmp:
-                exe = Path(tmp) / Path(executable).name
-                exe.write_bytes(archive.read(executable))
-                exe.chmod(stat.S_IRWXU)
-                env = dict(os.environ, HOME=tmp, CHIMERA_ROOT=tmp, CHIMERA_DATA=str(Path(tmp) / "data"))
-                for var in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS"):
-                    env.pop(var, None)
-                for args in (["--help"], ["--version"], ["status", "--json"], ["tui"], ["tui", "--simple"],
-                             ["lists", "show"], ["--headless"], ["service", "run"]):
-                    result = subprocess.run([exe, *args], env=env, cwd=tmp, stdin=subprocess.DEVNULL,
-                                            capture_output=True, timeout=15)
-                    if result.returncode != 2 or result.stdout or result.stderr:
-                        raise ValueError(f"Expected silent CLI rejection: {args}")
-                if (Path(tmp) / "data").exists():
-                    raise ValueError("Unexpected CLI side effects")
 
 
 def stage(system):
     name = filename(system, version())
     src = Path("target/dist") / name
-    verify(src, system, execute=True)
+    verify(src, system)
     dest = Path("gui-artifacts")
     dest.mkdir()
     shutil.copyfile(src, dest / name)

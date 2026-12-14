@@ -1,4 +1,4 @@
-"""Contract for the release workflow and its GUI-only assets."""
+"""Contract for the release workflow and its combined GUI and CLI assets."""
 import importlib.util
 import zipfile
 from pathlib import Path
@@ -34,7 +34,11 @@ def test_only_tag_dispatch_can_publish():
 
 def test_native_build_checks_one_gui_archive_per_runner():
     assert "os: [ubuntu-22.04, windows-latest, macos-15]" in RUST
-    assert RUST.index("cargo test") < RUST.index(".github/gui/prepare.py") < RUST.index("--example package")
+    assert RUST.index("cargo test") < RUST.index("--example package")
+    assert RUST.index("--example package") < RUST.index("tools/check_cli_archive.py desktop")
+    assert RUST.index("tools/check_cli_archive.py desktop") < RUST.index("archives.py --stage")
+    assert "--no-default-features" not in RUST
+    assert "prepare.py" not in RUST
     assert RUST.index("tools/package_macos.sh") < RUST.index("archives.py --stage")
     assert RUST.index("archives.py --stage") < RUST.index("actions/upload-artifact")
     assert "path: ${{ steps.gui.outputs.archive }}" in RUST
