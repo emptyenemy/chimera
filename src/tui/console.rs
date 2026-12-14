@@ -48,6 +48,58 @@ fn split(ctx: &Context, s: &str) -> Result<Vec<String>> {
     Ok(list)
 }
 
+fn standalone(group: &str, action: &str) -> bool {
+    matches!(
+        (group, action),
+        ("tui" | "service" | "start" | "stop" | "restart", _) | ("path", "add" | "remove")
+    )
+}
+
+// Complete registered commands only. Neither argument values nor history
+// belong in the suggestions printed to the terminal.
+fn candidates(prefix: &str) -> (&str, Vec<&'static str>) {
+    let line = prefix.trim_start_matches([' ', ':']);
+    let (before, token) = line.rsplit_once(char::is_whitespace).unwrap_or(("", line));
+    let mut words = before.split_whitespace();
+    let mut group = words.next();
+    if group
+        .is_some_and(|s| s.eq_ignore_ascii_case("chimera") || s.eq_ignore_ascii_case("chimera.exe"))
+    {
+        group = words.next();
+    }
+    let help = group == Some("help");
+    if help {
+        group = words.next();
+    }
+    if words.next().is_some() {
+        return (token, vec![]);
+    }
+    let mut options = vec![];
+    if group.is_none() && !help {
+        options.extend(
+            ["clear", "help", "history"]
+                .into_iter()
+                .filter(|s| s.starts_with(token)),
+        );
+    }
+    for action in crate::catalog() {
+        if !help && standalone(&action.group, &action.name) {
+            continue;
+        }
+        let name = match group {
+            None => action.group.as_str(),
+            Some(g) if g == action.group => action.name.as_str(),
+            _ => continue,
+        };
+        if !name.is_empty() && name.starts_with(token) {
+            options.push(name);
+        }
+    }
+    options.sort_unstable();
+    options.dedup();
+    (token, options)
+}
+
 pub(super) struct Invocation {
     pub args: Vec<String>,
     pub lang: String,
@@ -104,10 +156,7 @@ impl Invocation {
         let (action, arguments) = crate::resolve(&argv)?;
         let name = action.command();
         ensure!(
-            !matches!(
-                name.as_str(),
-                "tui" | "service" | "start" | "stop" | "restart" | "path add" | "path remove"
-            ),
+            !standalone(&action.group, &action.name),
             "{}",
             label(ctx, "console.standalone", &[("command", &name)])
         );
@@ -188,6 +237,39 @@ pub(super) struct Console {
 impl Console {
     pub fn input_changed(&mut self) {
         self.masked = !self.input.text.is_empty() && (self.masked || sensitive(&self.input.text));
+    }
+    pub fn complete(&mut self) {
+        if self.masked || sensitive(&self.input.text) {
+            return;
+        }
+        let (before, after) = self.input.text.split_at(self.input.cursor);
+        if !after.is_empty() && !after.starts_with(char::is_whitespace) {
+            return;
+        }
+        let (token, options) = candidates(before);
+        let Some(&first) = options.first() else {
+            return;
+        };
+        let last = options.last().unwrap();
+        let shared = first
+            .chars()
+            .zip(last.chars())
+            .take_while(|(a, b)| a == b)
+            .map(|(c, _)| c.len_utf8())
+            .sum::<usize>();
+        let mut completion = first[token.len()..shared].to_owned();
+        if options.len() == 1 {
+            if after.is_empty() {
+                completion.push(' ');
+            }
+        } else {
+            let line = options.join("  ");
+            if self.output.back() != Some(&line) {
+                self.emit(&line);
+            }
+        }
+        self.input.insert(&completion);
+        self.input_changed();
     }
     pub fn emit(&mut self, lines: &str) {
         for line in lines.lines() {
@@ -274,6 +356,57 @@ impl Console {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn completes_only_registered_words_and_local_console_commands() {
+        let mut c = Console::default();
+        for (prefix, expansion) in [
+            ("stat", "status "),
+            (": Chimera.exe lists fi", ": Chimera.exe lists find "),
+            ("help tu", "help tui "),
+            ("his", "history "),
+            ("tui", "tui"),
+            ("lists show private", "lists show private"),
+        ] {
+            c.input = Buffer::new(prefix.into());
+            c.complete();
+            assert_eq!(c.input.text, expansion);
+        }
+        assert!(c.output.is_empty());
+        c.input = Buffer::new("winws strategy-".into());
+        c.complete();
+        assert!(c.output[0].contains("strategy-show"));
+        c.complete();
+        assert_eq!(c.output.len(), 1);
+        c.input = Buffer::new("config app".into());
+        c.complete();
+        assert_eq!(c.input.text, "config appearance");
+        assert!(c.output[1].contains("appearance-preview"));
+    }
+    #[test]
+    fn tab_never_echoes_a_secret_or_completes_in_a_word() {
+        let mut c = Console {
+            input: Buffer::new("proxy lin".into()),
+            ..Default::default()
+        };
+        c.complete();
+        assert!(c.masked);
+        c.input.insert("secret");
+        c.complete();
+        assert!(c.output.is_empty());
+        c.input = Buffer::new("config app".into());
+        c.complete();
+        assert!(c.output.is_empty());
+        c.masked = false;
+        c.input.cursor = 8;
+        c.complete();
+        assert_eq!(c.input.text, "config app");
+        assert!(c.output.is_empty());
+        c.input = Buffer::new("lists fi test".into());
+        c.input.cursor = 8;
+        c.complete();
+        assert_eq!(c.input.text, "lists find test");
+    }
+
     #[test]
     fn no_shell_no_recursion_no_stdin() {
         let ctx = Context::new(".".into());

@@ -165,7 +165,9 @@ impl Draft {
         }
     }
     pub fn dirty(&self) -> bool {
-        canonical(&self.buffer.text) != canonical(&self.baseline)
+        // Both the loader and paste handler normalize newlines before editing.
+        // The renderer calls this on every keystroke, even for large lists.
+        self.buffer.text.trim_end_matches('\n') != self.baseline.trim_end_matches('\n')
     }
     pub fn save(&mut self) -> Option<(String, String)> {
         if self.saving {

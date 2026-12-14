@@ -167,6 +167,8 @@ pub(super) struct App<'a> {
     read_seq: u64,
     reading: bool,
     refresh: Instant,
+    poll_delay: Duration,
+    poll_error: Option<String>,
 }
 
 impl<'a> App<'a> {
@@ -204,6 +206,8 @@ impl<'a> App<'a> {
             read_seq: 0,
             reading: false,
             refresh: Instant::now(),
+            poll_delay: Duration::from_secs(1),
+            poll_error: None,
         }
     }
     pub fn t(&self, key: &str) -> String {
@@ -214,6 +218,7 @@ impl<'a> App<'a> {
     }
     fn invalidate(&mut self) {
         self.refresh = Instant::now();
+        self.poll_delay = Duration::from_secs(1);
         self.generation += 1;
     }
     fn message(&mut self, text: String, error: bool) {
@@ -234,6 +239,107 @@ impl<'a> App<'a> {
         }
         self.jobs.push_back(job);
     }
+    // Schedule from completion; a slow backend must not trigger back-to-back reads.
+    fn schedule_poll(&mut self, changed: bool) {
+        let live = self.connected
+            && (self.running_fix
+                || self.data["trial"]["active"]["id"].is_string()
+                || self.data["fix"]["active"]["phase"] == "running"
+                || !items(&self.data["dns"]["trials"]).is_empty()
+                || self.section == "logs" && self.follow
+                || self.section == "tg" && self.data["status"]["tg"]["running"] == true);
+        let max = Duration::from_secs(if self.connected { 8 } else { 4 });
+        self.poll_delay = if live || changed {
+            Duration::from_secs(1)
+        } else {
+            (self.poll_delay * 2).min(max)
+        };
+        self.refresh = Instant::now() + self.poll_delay;
+    }
+
+    fn accept_snapshot(&mut self, result: Result<Value>) -> bool {
+        let data = match result {
+            Ok(data) => data,
+            Err(e) => {
+                let was_connected = self.connected;
+                self.connected = false;
+                let key = e.to_string();
+                if self.startup && key == "cli.err.not_running" {
+                    self.enqueue(Job::Start);
+                    self.message(
+                        self.t("remote.chimera_is_not_running_starting_it_in_the_tray"),
+                        false,
+                    );
+                    return true;
+                }
+                let message = if self.data.is_null() || key != "cli.err.not_running" {
+                    crate::diagnostics::mask(&self.ctx.tr(&key))
+                } else {
+                    self.t("textual_app.no_connection_to_chimera_showing_the_last_known")
+                };
+                if !was_connected && self.poll_error.as_ref() == Some(&message) {
+                    return false;
+                }
+                self.poll_error = Some(message.clone());
+                self.message(message, true);
+                return true;
+            }
+        };
+        if self.connected && self.data == data {
+            return false;
+        }
+        let reconnecting = !self.connected && !self.data.is_null();
+        let recovered = self.poll_error.take().is_some_and(|last| last == self.note);
+        if recovered || !self.connected && (!self.error || self.data.is_null()) {
+            self.message(
+                self.t(if reconnecting {
+                    "textual_app.connection_to_chimera_restored"
+                } else {
+                    "textual_app.connected_to_chimera"
+                }),
+                false,
+            );
+        }
+        self.connected = true;
+
+        if !self.follow
+            && self.section == "logs"
+            && matches!(self.mode, Mode::Menu)
+            && let Some(line) = items(&self.data["logs"]["lines"]).get(self.scroll)
+        {
+            self.scroll = items(&data["logs"]["lines"])
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| l == &line)
+                .min_by_key(|(i, _)| i.abs_diff(self.scroll))
+                .map_or(0, |(i, _)| i);
+        }
+        let selection = self.selected_list();
+        self.data = data;
+        if let Some(name) = selection
+            && let Some(i) = items(&self.data["lists"])
+                .iter()
+                .position(|v| v["name"] == name)
+        {
+            self.selected = i;
+        }
+        let group = if self.section == "strategies" {
+            "winws"
+        } else {
+            self.section
+        };
+        if let Some(error) = self.data["error"].as_str().or_else(|| {
+            self.data["status"][group]["error"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+        }) {
+            let text = crate::diagnostics::mask(&self.ctx.tr(error));
+            self.poll_error = Some(text.clone());
+            self.message(text, true);
+        }
+        true
+    }
+
     pub fn tick(&mut self) -> bool {
         let mut changed = false;
         while let Ok(response) = self.rx.try_recv() {
@@ -243,72 +349,9 @@ impl<'a> App<'a> {
                     if g != self.generation {
                         continue;
                     }
-                    match result {
-                        Ok(data) => {
-                            changed |= self.data != data || !self.connected;
-                            if !self.connected {
-                                self.message(self.t("textual_app.connected_to_chimera"), false)
-                            }
-                            self.connected = true;
-                            if changed {
-                                if !self.follow
-                                    && self.section == "logs"
-                                    && matches!(self.mode, Mode::Menu)
-                                {
-                                    let old = items(&self.data["logs"]["lines"]);
-                                    if let Some(line) = old.get(self.scroll) {
-                                        let new = items(&data["logs"]["lines"]);
-                                        self.scroll = new
-                                            .iter()
-                                            .enumerate()
-                                            .filter(|(_, l)| l == &line)
-                                            .min_by_key(|(i, _)| i.abs_diff(self.scroll))
-                                            .map_or(0, |(i, _)| i);
-                                    }
-                                }
-                                let selection = self.selected_list();
-                                self.data = data;
-                                if let Some(name) = selection
-                                    && let Some(i) = items(&self.data["lists"])
-                                        .iter()
-                                        .position(|v| v["name"] == name)
-                                {
-                                    self.selected = i;
-                                }
-                                if let Some(error) = self.data["error"].as_str().or_else(|| {
-                                    let group = if self.section == "strategies" {
-                                        "winws"
-                                    } else {
-                                        self.section
-                                    };
-                                    self.data["status"][group]["error"]
-                                        .as_str()
-                                        .filter(|s| !s.is_empty())
-                                }) {
-                                    self.message(
-                                        crate::diagnostics::mask(&self.ctx.tr(error)),
-                                        true,
-                                    )
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            self.connected = false;
-                            if self.startup && e.to_string() == "cli.err.not_running" {
-                                self.enqueue(Job::Start);
-                                self.message(
-                                    self.t("remote.chimera_is_not_running_starting_it_in_the_tray"),
-                                    false,
-                                );
-                            } else {
-                                self.message(
-                                    crate::diagnostics::mask(&self.ctx.tr(&e.to_string())),
-                                    true,
-                                )
-                            }
-                            changed = true;
-                        }
-                    }
+                    let updated = self.accept_snapshot(result);
+                    self.schedule_poll(updated);
+                    changed |= updated;
                     self.startup = false;
                 }
                 Response::Done(job, result) => {
@@ -346,7 +389,6 @@ impl<'a> App<'a> {
         }
         if !self.polling && !self.running && Instant::now() >= self.refresh {
             self.polling = true;
-            self.refresh = Instant::now() + Duration::from_secs(1);
             let (sender, ctx, section, log, gen_id) = (
                 self.tx.clone(),
                 self.ctx.clone(),
@@ -392,6 +434,14 @@ impl<'a> App<'a> {
                             text = self.t("console.sensitive_error")
                         }
                         self.console.emit(&text);
+                    }
+                    Job::ListLoad(name, _) => {
+                        let hint = if self.drafts.contains_key(&name) {
+                            self.t("editor.retry_load")
+                        } else {
+                            self.t("editor.invalid_response")
+                        };
+                        text = format!("{hint} · {text}");
                     }
                     Job::ListSave(name, ..) => {
                         if let Some(d) = self.drafts.get_mut(&name) {
@@ -440,6 +490,9 @@ impl<'a> App<'a> {
                     );
                 } else if let Some((next, previous)) = draft.acknowledge(snapshot) {
                     self.enqueue(Job::ListSave(name, next, previous));
+                } else if draft.dirty() {
+                    draft.closing = false;
+                    self.message(self.t("editor.draft_restored"), false);
                 } else if draft.closing {
                     draft.closing = false;
                     self.back();
@@ -480,6 +533,11 @@ impl<'a> App<'a> {
                             Some(a),
                         );
                     }
+                } else if a.starts_with(&args(&["lists", "import-service"])) {
+                    if matches!(self.mode, Mode::Menu) {
+                        self.open("lists");
+                        self.act(Action::List(a[2].clone()));
+                    }
                 } else if failed
                     || matches!(a[0].as_str(), "fix" | "panic")
                     || a.get(1).is_some_and(|s| {
@@ -489,11 +547,9 @@ impl<'a> App<'a> {
                     if failed {
                         self.message(self.t("console.failed").replace("{code}", "1"), true)
                     }
-                    let text = if a[0] == "panic" {
-                        crate::diagnostics::render(self.ctx, "panic", &v)
-                    } else {
-                        console::render(&v)
-                    };
+                    let text = crate::resolve(&a)
+                        .map(|(act, argv)| crate::cli::human(self.ctx, act, &argv, &v))
+                        .unwrap_or_else(|_| console::render(&v));
                     if matches!(self.mode, Mode::Menu) {
                         self.overlay(Mode::Report(a.join(" "), text, None))
                     } else if failed {
@@ -665,6 +721,59 @@ impl<'a> App<'a> {
                 self.selected = 2;
             }
             _ if s.is_empty() => {}
+            Prompt::Service => {
+                match crate::lists::run_offline(self.ctx, &args(&["lists", "find", s])) {
+                    Ok(found) => {
+                        let en = self.ctx.lang == "en";
+                        let mut options = Rows::new();
+                        for service in items(&found) {
+                            let name = string(&service["name"]);
+                            let count = items(&service["domains"]).len();
+                            if service["local"] == true {
+                                options.push((
+                                    format!("{name}  ·  {count}  ·  Chimera"),
+                                    Action::List(name.into()),
+                                ));
+                            } else if !items(&found).iter().any(|r| {
+                                r["local"] == true && string(&r["name"]).eq_ignore_ascii_case(name)
+                            }) {
+                                let prompt = if en {
+                                    "Import this list from v2fly?"
+                                } else {
+                                    "Импортировать список из v2fly?"
+                                };
+                                let preview = items(&service["domains"])
+                                    .iter()
+                                    .take(6)
+                                    .map(string)
+                                    .collect::<Vec<_>>()
+                                    .join(", ");
+                                options.push((
+                                    format!("{name}  ·  {count}  ·  v2fly"),
+                                    confirm(
+                                        format!("{name}  ·  {count}\n{preview}\n\n{prompt}"),
+                                        Action::Run(args(&["lists", "import-service", name])),
+                                    ),
+                                ));
+                            }
+                        }
+                        if options.is_empty() {
+                            self.message(
+                                if en {
+                                    "No matching services"
+                                } else {
+                                    "Сервисы не найдены"
+                                }
+                                .into(),
+                                false,
+                            )
+                        } else {
+                            self.overlay(Mode::Picker(self.prompt_title(Prompt::Service), options))
+                        }
+                    }
+                    Err(e) => self.message(e.to_string(), true),
+                }
+            }
             Prompt::App => self.act(Action::Add(s.into())),
             Prompt::Route => self.act(Action::Run(args(&["explain", s]))),
             Prompt::Verify => {
@@ -839,6 +948,10 @@ impl<'a> App<'a> {
                 }
                 self.follow = true;
             }
+            K::Tab if !self.console.focus_output => {
+                self.console.complete();
+                self.follow = true;
+            }
             K::Char('l') if ctrl => self.console.output.clear(),
             K::F(6) => self.console.focus_output = !self.console.focus_output,
             K::Char('p' | 'n') if ctrl => self.console.recall(key.code == K::Char('p')),
@@ -853,6 +966,10 @@ impl<'a> App<'a> {
     }
     pub fn key(&mut self, key: KeyEvent, h: usize) {
         if self.closing {
+            if key.code == K::Esc {
+                self.closing = false;
+                self.message(self.t("console.wait_writes"), false);
+            }
             return;
         }
         let ctrl = key.modifiers.contains(M::CONTROL);
@@ -956,6 +1073,10 @@ impl<'a> App<'a> {
                     self.message(self.t("console.ready"), false);
                     return;
                 }
+                K::Char('/') if matches!(self.section, "home" | "lists") => {
+                    self.act(Action::Prompt(Prompt::Service));
+                    return;
+                }
                 K::Char('/') if self.section == "strategies" => {
                     self.act(Action::Prompt(Prompt::Search));
                     return;
@@ -1038,6 +1159,100 @@ mod tests {
     fn control(app: &mut App<'_>, c: char) {
         app.key(KeyEvent::new(K::Char(c), M::CONTROL), 12)
     }
+    #[test]
+    fn idle_polls_back_off_but_trials_and_refresh_stay_responsive() {
+        let ctx = Context::new(".".into());
+        let mut a = App::new(&ctx);
+        let sample = json!({"status":{"app":{"version":"1"}}});
+        for delay in [1, 2, 4, 8, 8] {
+            a.tx.send(Response::Snapshot(a.generation, Ok(sample.clone())))
+                .unwrap();
+            assert_eq!(a.tick(), delay == 1);
+            assert_eq!(a.poll_delay, Duration::from_secs(delay));
+        }
+        press(&mut a, K::F(5));
+        assert!(a.refresh <= Instant::now());
+        assert_eq!(a.poll_delay, Duration::from_secs(1));
+        for data in [
+            json!({"trial":{"active":{"id":"a"}}}),
+            json!({"fix":{"active":{"phase":"running"}}}),
+            json!({"dns":{"trials":[{"id":"a"}]}}),
+        ] {
+            a.data = data;
+            a.schedule_poll(false);
+            assert_eq!(a.poll_delay, Duration::from_secs(1));
+        }
+    }
+
+    #[test]
+    fn loss_and_recovery_keep_the_visible_snapshot_and_draft() {
+        let ctx = Context::new(".".into());
+        let mut a = App::new(&ctx);
+        let sample = json!({"lists":[{"name":"demo"}]});
+        a.tx.send(Response::Snapshot(0, Ok(sample.clone())))
+            .unwrap();
+        assert!(a.tick());
+        a.mode = Mode::Editor("demo".into());
+        a.drafts.insert("demo".into(), Draft::new("base"));
+        a.paste("draft ");
+        for (changed, delay) in [(true, 1), (false, 2), (false, 4), (false, 4)] {
+            a.tx.send(Response::Snapshot(
+                0,
+                Err(anyhow::anyhow!("cli.err.not_running")),
+            ))
+            .unwrap();
+            assert_eq!(a.tick(), changed);
+            assert!(!a.connected && a.error && !a.pending());
+            assert_eq!(a.data, sample);
+            assert_eq!(a.poll_delay, Duration::from_secs(delay));
+        }
+        a.tx.send(Response::Snapshot(0, Ok(sample))).unwrap();
+        assert!(a.tick());
+        assert!(a.connected && !a.error);
+        assert_eq!(a.note, a.t("textual_app.connection_to_chimera_restored"));
+        assert_eq!(a.drafts["demo"].buffer.text, "draft base");
+        assert!(a.drafts["demo"].dirty());
+    }
+
+    #[test]
+    fn resume_editing_while_a_save_is_in_flight() {
+        let ctx = Context::new(".".into());
+        let mut a = App::new(&ctx);
+        a.mode = Mode::Editor("demo".into());
+        a.drafts.insert("demo".into(), Draft::new("base"));
+        a.paste("one ");
+        control(&mut a, 's');
+        press(&mut a, K::Esc);
+        a.paste("two ");
+        let job = a.jobs.pop_front().unwrap();
+        a.finish(job, Ok(json!({})));
+        assert!(matches!(a.mode, Mode::Editor(_)));
+        assert_eq!(a.drafts["demo"].buffer.text, "one two base");
+        assert!(a.drafts["demo"].dirty());
+        assert!(!a.drafts["demo"].closing);
+    }
+
+    #[test]
+    fn escape_cancels_waiting_for_exit_without_cancelling_the_write() {
+        let ctx = Context::new(".".into());
+        let mut a = App::new(&ctx);
+        a.running = true;
+        press(&mut a, K::Char('q'));
+        assert!(a.closing);
+        press(&mut a, K::Esc);
+        assert!(a.running && !a.closing && !a.quit);
+    }
+    #[test]
+    fn tab_in_console_does_not_run_a_command() {
+        let ctx = Context::new(".".into());
+        let mut a = App::new(&ctx);
+        press(&mut a, K::Char(':'));
+        a.paste("lists fi");
+        press(&mut a, K::Tab);
+        assert_eq!(a.console.input.text, "lists find ");
+        assert!(!a.pending());
+    }
+
     #[test]
     fn dialogs_require_explicit_affirmation() {
         let ctx = Context::new(".".into());

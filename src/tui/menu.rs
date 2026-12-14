@@ -19,6 +19,7 @@ pub(super) type Rows = Vec<(String, Action)>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Prompt {
     Search,
+    Service,
     Verify,
     App,
     Route,
@@ -64,6 +65,14 @@ impl App<'_> {
 
     pub fn prompt_title(&self, p: Prompt) -> String {
         self.t(match p {
+            Prompt::Service => {
+                return if self.ctx.lang == "en" {
+                    "Find service · name or domain"
+                } else {
+                    "Найти сервис · название или домен"
+                }
+                .into();
+            }
             Prompt::App => "classic.add_app",
             Prompt::Search => "panes.search_strategies",
             Prompt::Route => "route.prompt",
@@ -458,6 +467,17 @@ impl App<'_> {
                         ),
                     ));
                     rows.push((t("autotune.check"), run(&["fix", "check"])));
+                    let en = self.ctx.lang == "en";
+                    let test = if en {
+                        "Compare strategies"
+                    } else {
+                        "Сравнить стратегии"
+                    };
+                    rows.push((test.into(),Pick(test.into(),items(&data["services"]).iter().map(|s|{
+                        let n=string(&s["name"]);
+                        let warning=if en {"Temporarily switch strategies and restore settings afterwards? Connections may drop."}else{"Временно переключать стратегии и вернуть исходные настройки после проверки? Возможны разрывы соединения."};
+                        (n.into(),confirm(format!("{n} · {warning}"),run(&["fix","run",n,"--test-strategies"])))
+                    }).collect())));
                     rows.push((
                         self.ctx.tr("cli.cmd.fix.status.summary"),
                         run(&["fix", "status"]),

@@ -1479,7 +1479,7 @@
   "tui.menu.keys.home": "↑↓ / W S  выбор   Enter / D  открыть   : команды   ?  помощь   Q  выход",
   "tui.menu.keys.log": "1 DPI   2 Прокси   3 Telegram   ↑↓ / PgUp история   End свежие   Esc меню",
   "tui.menu.keys.section": "↑↓ / W S выбор   Enter / D действие   1–9 выбор   Esc / A меню   ? помощь",
-  "tui.menu.tagline": "Свободный интернет. Всё под контролем.",
+  "tui.menu.tagline": "Свободный интернет.",
   "tui.menu.title": "Меню",
   "tui.panes.adapter": "Адаптер",
   "tui.panes.application": "Приложение {p0}",

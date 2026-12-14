@@ -1471,7 +1471,7 @@
   "tui.menu.keys.home": "↑↓ / W S  select   Enter / D  open   : commands   ?  help   Q  quit",
   "tui.menu.keys.log": "1 DPI   2 Proxy   3 Telegram   ↑↓ / PgUp history   End latest   Esc menu",
   "tui.menu.keys.section": "↑↓ / W S select   Enter / D act   1–9 select   Esc / A menu   ? help",
-  "tui.menu.tagline": "Open internet. Everything under control.",
+  "tui.menu.tagline": "Open internet.",
   "tui.menu.title": "Menu",
   "tui.panes.adapter": "Adapter",
   "tui.panes.application": "Application {p0}",

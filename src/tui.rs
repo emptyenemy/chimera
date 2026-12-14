@@ -43,7 +43,7 @@ fn label(ctx: &Context, key: &str, values: &[(&str, &str)]) -> String {
 
 // Never allow arbitrary control sequences from configuration, logs or
 // network diagnostics to reach the terminal (including OSC 52).
-fn clean(line: &str) -> String {
+pub(crate) fn clean(line: &str) -> String {
     line.chars()
         .filter(|c| {
             !c.is_control() && !matches!(*c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
@@ -55,11 +55,17 @@ fn command(ctx: &Context, parts: &[String]) -> Result<Value> {
     crate::cli::execute(ctx, parts)
 }
 
+fn fullscreen_available(stdin: bool, stdout: bool, term: Option<&str>) -> bool {
+    stdin && stdout && !term.is_some_and(|v| v.eq_ignore_ascii_case("dumb"))
+}
+
 pub fn run(ctx: &Context, argv: &[String]) -> Result<Value> {
     let mut ctx = ctx.clone();
     ctx.show_secrets = false;
     if !argv.iter().any(|a| a == "--simple") {
-        if io::stdin().is_terminal() && io::stdout().is_terminal() {
+        let stdin = io::stdin().is_terminal();
+        let stdout = io::stdout().is_terminal();
+        if fullscreen_available(stdin, stdout, std::env::var("TERM").ok().as_deref()) {
             match screen::Terminal::enter() {
                 Ok(mut term) => {
                     term.run(&ctx)?;
@@ -74,7 +80,7 @@ pub fn run(ctx: &Context, argv: &[String]) -> Result<Value> {
                     )
                 ),
             }
-        } else {
+        } else if !stdin || !stdout {
             eprintln!(
                 "{}",
                 tr(
@@ -95,4 +101,17 @@ pub fn run(ctx: &Context, argv: &[String]) -> Result<Value> {
         }
     })?;
     Ok(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn fullscreen_needs_both_ttys_and_a_capable_terminal() {
+        assert!(fullscreen_available(true, true, Some("xterm-256color")));
+        assert!(fullscreen_available(true, true, None));
+        assert!(!fullscreen_available(true, true, Some("dumb")));
+        assert!(!fullscreen_available(true, false, Some("xterm")));
+        assert!(!fullscreen_available(false, true, Some("xterm")));
+    }
 }
