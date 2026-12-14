@@ -3,7 +3,9 @@
 use crate::{Action, Arg, Context, PROTOCOL, VERSION, catalog};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
+use std::io::IsTerminal;
 use std::sync::LazyLock;
+use unicode_width::UnicodeWidthStr;
 
 const TOPICS: [&str; 3] = ["commands", "layout", "output"];
 const LEVELS: [&str; 3] = ["read", "app", "system"];
@@ -150,158 +152,366 @@ fn groups() -> Vec<&'static str> {
     groups
 }
 
-fn action_help(ctx: &Context, action: &Action) -> String {
-    let mut lines = vec![
-        usage(ctx, action),
-        String::new(),
-        summary(ctx, action),
-        String::new(),
-    ];
-    if !action.args.is_empty() {
-        lines.push(ctx.tr("cli.help.params"));
-        for arg in &action.args {
-            let name = if arg.flag {
-                format!("--{}", arg.name)
-            } else {
-                label(ctx, arg)
-            };
-            let mut note = arg_help(ctx, action, arg);
-            if arg.kind == "choice" && !arg.choices.is_empty() && !arg.flag {
-                note.push_str(&format!(" ({})", arg.choices.join(", ")));
-            }
-            lines.push(format!("  {name:<14} {note}").trim_end().to_owned());
+// Keep presentation wrapping out of the usage strings exposed to agents.
+fn help_width() -> usize {
+    let tty = std::io::stdout().is_terminal();
+    let detected = tty.then(|| crossterm::terminal::size().ok()).flatten();
+    detected
+        .map(|(cols, _)| usize::from(cols))
+        .or_else(|| std::env::var("COLUMNS").ok()?.parse().ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(80)
+        .clamp(36, 120)
+}
+
+fn localized<'a>(ctx: &Context, ru: &'a str, en: &'a str) -> &'a str {
+    if ctx.lang == "en" { en } else { ru }
+}
+
+struct Help {
+    width: usize,
+    lines: Vec<String>,
+}
+
+impl Help {
+    fn new(width: usize) -> Self {
+        Self {
+            width,
+            lines: Vec::new(),
         }
-        lines.push(String::new());
     }
-    lines.push(
-        ctx.tr("cli.help.level")
+
+    fn line(&mut self, text: &str) {
+        self.row("", text);
+    }
+
+    fn heading(&mut self, title: &str) {
+        self.lines.push(String::new());
+        self.line(title);
+    }
+
+    fn row(&mut self, prefix: &str, text: &str) {
+        let indent = prefix.width();
+        let mut line = prefix.to_string();
+        for word in text.split_whitespace() {
+            let space = !line.ends_with(' ') && !line.is_empty();
+            if line.width() + usize::from(space) + word.width() > self.width
+                && !line.trim().is_empty()
+            {
+                self.lines.push(line.trim_end().to_owned());
+                line = " ".repeat(if indent + word.width() <= self.width {
+                    indent
+                } else {
+                    2
+                });
+            } else if space {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        self.lines.push(line.trim_end().to_owned());
+    }
+
+    fn entry(&mut self, name: &str, pad: usize, detail: &str) {
+        let pad = pad.max(name.width());
+        let padding = " ".repeat(pad - name.width());
+        self.row(&format!("  {name}{padding}  "), detail);
+    }
+
+    fn example(&mut self, command: &str) {
+        // Keep one logical command per line so quotes and pipelines survive
+        // copy/paste. Terminals soft-wrap long examples at the right edge.
+        self.lines.push(format!("  {command}"));
+    }
+
+    fn finish(self) -> String {
+        self.lines.join("\n")
+    }
+}
+
+fn help_summary(ctx: &Context, action: &Action) -> String {
+    let (ru, en) = match action.key().as_str() {
+        "fix.run" => (
+            "Проверить DNS, hosts, zapret и прокси по очереди. Для диагностики без изменений используйте chimera fix check.",
+            "Try DNS, hosts, zapret and proxy in order. Use chimera fix check to test without making changes.",
+        ),
+        "tui" => (
+            "Стрелки выбирают пункт, Enter выполняет действие, Esc возвращает в меню, Q закрывает его. Для SSH используйте ssh -t host chimera tui. При TERM=dumb откроется простое меню с номерами. NO_COLOR=1 отключает цвет.",
+            "Use the arrow keys to select, Enter to run, Esc to go back and Q to quit. Over SSH use ssh -t host chimera tui. TERM=dumb selects the numbered menu. NO_COLOR=1 disables colors.",
+        ),
+        _ => return summary(ctx, action),
+    };
+    localized(ctx, ru, en).to_owned()
+}
+
+fn action_help(ctx: &Context, action: &Action, width: usize) -> String {
+    let mut page = Help::new(width);
+    page.lines.push(usage(ctx, action));
+    page.heading(&help_summary(ctx, action));
+    if !action.args.is_empty() {
+        page.heading(&ctx.tr("cli.help.params"));
+        let arguments = action
+            .args
+            .iter()
+            .map(|arg| {
+                let name = if arg.flag {
+                    format!("--{}", arg.name)
+                } else {
+                    label(ctx, arg)
+                };
+                let mut note = arg_help(ctx, action, arg);
+                if arg.kind == "choice" && !arg.choices.is_empty() && !arg.flag {
+                    note.push_str(&format!(" ({})", arg.choices.join(", ")));
+                }
+                (name, note)
+            })
+            .collect::<Vec<_>>();
+        let pad = arguments
+            .iter()
+            .map(|(name, _)| name.width())
+            .max()
+            .unwrap_or(0);
+        for (name, note) in arguments {
+            page.entry(&name, pad, &note);
+        }
+    }
+    page.heading(
+        &ctx.tr("cli.help.level")
             .replace("{level}", &level(ctx, &action.level)),
     );
-    lines.push(ctx.tr("cli.help.ui").replace("{ui}", &ui(ctx, action)));
+    if !action.offline && !crate::cli::local_only(std::slice::from_ref(&action.group)) {
+        page.line(localized(
+            ctx,
+            "Нужна запущенная Chimera. Запуск в фоне — chimera start",
+            "Requires a running instance. Start it with chimera start",
+        ));
+    }
+    page.line(&ctx.tr("cli.help.ui").replace("{ui}", &ui(ctx, action)));
     if !action.examples.is_empty() {
-        lines.push(String::new());
-        lines.push(ctx.tr("cli.help.examples"));
-        lines.extend(action.examples.iter().map(|e| format!("  {e}")));
-    }
-    lines.join("\n")
-}
-
-fn codes(ctx: &Context) -> String {
-    CODES
-        .map(|c| format!("  {c}  {}", ctx.tr(&format!("cli.exit.{c}"))))
-        .join("\n")
-}
-
-fn main_help(ctx: &Context) -> String {
-    let mut rows = Vec::new();
-    for group in groups() {
-        let actions = catalog()
-            .iter()
-            .filter(|a| a.group == group && !a.name.is_empty())
-            .map(|a| a.name.as_str())
-            .collect::<Vec<_>>()
-            .join("|");
-        let title = group_title(ctx, group);
-        let names = format!("{group} {actions}");
-        if names.chars().count() > 46 {
-            rows.push(format!("  {group:<46} {title}"));
-            // Wrap on action boundaries, including long groups on small terminals.
-            let mut line = String::from("      ");
-            for name in actions.split('|') {
-                if line.len() + name.len() + 2 > 78 {
-                    rows.push(line);
-                    line = String::from("      ");
-                }
-                if line.len() > 6 {
-                    line.push_str(", ");
-                }
-                line.push_str(name);
-            }
-            rows.push(line);
-        } else {
-            rows.push(format!("  {:<46} {title}", names.trim_end()));
+        page.heading(&ctx.tr("cli.help.examples"));
+        for example in &action.examples {
+            page.example(example);
         }
     }
-    let template = ctx.tr("cli.help.main");
-    let mut lines = Vec::new();
-    for line in template.lines() {
-        if line.contains("--browser") {
-            if cfg!(feature = "desktop") {
-                lines.push(format!(
-                    "  chimera --window         {}",
-                    text(ctx, "docs.flag.window")
-                ));
-            }
-            lines.push(format!(
-                "  chimera --headless       {}",
-                text(ctx, "docs.flag.headless")
-            ));
-        } else {
-            if line.trim_start().starts_with("--json ") {
-                let path = if ctx.lang == "en" { "dir" } else { "путь" };
-                lines.push(format!(
-                    "  {:<16} {}",
-                    format!("--root <{path}>"),
-                    text(ctx, "docs.flag.root")
-                ));
-            }
-            lines.push(match line {
-                "{commands}" => rows.join("\n"),
-                "{codes}" => codes(ctx),
-                _ => line.to_owned(),
-            });
+    page.finish()
+}
+
+fn main_help(ctx: &Context, width: usize) -> String {
+    let t = |ru, en| localized(ctx, ru, en);
+    let mut page = Help::new(width);
+    page.line(&format!("Chimera {VERSION}"));
+    page.line(t(
+        "Использование: chimera <команда> [действие] [параметры]",
+        "Usage: chimera <command> [action] [options]",
+    ));
+    page.heading(t("Быстрый старт", "Quick start"));
+    for (command, detail) in [
+        (
+            "chimera start",
+            t("Запустить в фоне", "Start in the background"),
+        ),
+        (
+            "chimera status",
+            t("Состояние модулей", "Show module status"),
+        ),
+        (
+            "chimera lists find whatsapp",
+            t("Найти домены без сети", "Find domains offline"),
+        ),
+        (
+            "chimera fix check youtube",
+            t("Проверить без изменений", "Check without changes"),
+        ),
+        (
+            "chimera lists --help",
+            t("Действия и примеры", "See actions and examples"),
+        ),
+    ] {
+        page.entry(command, 27, detail);
+    }
+    page.heading(t("Терминал и SSH", "Terminal and SSH"));
+    for (command, detail) in [
+        ("chimera tui", t("Интерактивное меню", "Interactive menu")),
+        (
+            "chimera tui --simple",
+            t("Номера (TERM=dumb)", "Numbered menu (TERM=dumb)"),
+        ),
+        (
+            "ssh -t host chimera tui",
+            t("Удалённое меню с TTY", "Remote menu with a TTY"),
+        ),
+        (
+            "ssh host chimera status --json",
+            t("Для скриптов без TTY", "Script output without TTY"),
+        ),
+        (
+            "chimera --headless",
+            t("В терминале без окна", "Run in the foreground"),
+        ),
+        (
+            "chimera agent-info --json",
+            t("Версия, команды и пути", "Version, commands, paths"),
+        ),
+    ] {
+        page.entry(command, 30, detail);
+    }
+    if cfg!(feature = "desktop") {
+        page.entry(
+            "chimera --window",
+            30,
+            t("Открыть окно Chimera", "Open the Chimera window"),
+        );
+        page.entry(
+            "chimera --tray",
+            30,
+            t("Запустить в трее", "Start in the system tray"),
+        );
+    }
+    page.heading(t("Команды", "Commands"));
+    let mut remaining = groups();
+    for (title, names) in [
+        (
+            t("Управление", "Process"),
+            "start status stop restart panic service",
+        ),
+        (
+            t("Диагностика", "Diagnostics"),
+            "check explain doctor logs fix trial",
+        ),
+        (
+            t("Сеть", "Network"),
+            "lists winws proxy tg hosts dns providers",
+        ),
+        (
+            t("Настройки", "Settings"),
+            "config lang path autostart discord",
+        ),
+        (t("Обновления", "Updates"), "update components sources data"),
+        (t("Информация", "Reference"), "tui version docs agent-info"),
+    ] {
+        let selected = names
+            .split_whitespace()
+            .filter(|n| remaining.contains(n))
+            .collect::<Vec<_>>();
+        remaining.retain(|n| !selected.contains(n));
+        if !selected.is_empty() {
+            page.entry(title, 11, &selected.join(" "));
         }
     }
-    lines.join("\n")
+    if !remaining.is_empty() {
+        page.entry(t("Другие", "Other"), 11, &remaining.join(" "));
+    }
+    page.heading(t("Общие параметры", "Global options"));
+    for (flag, note) in [
+        (
+            t("--root <путь>", "--root <dir>"),
+            t(
+                "Папка профиля с config.json и lists/",
+                "Profile directory for config and lists",
+            ),
+        ),
+        (
+            "--lang ru|en",
+            t(
+                "Язык вывода для этой команды",
+                "Output language for this invocation",
+            ),
+        ),
+        (
+            "--json",
+            t("Один JSON-документ в stdout", "One JSON document on stdout"),
+        ),
+        (
+            "--show-secrets",
+            t(
+                "Показать скрытые ссылки и ключи",
+                "Reveal masked links and keys",
+            ),
+        ),
+        ("-h, --help", t("Справка по команде", "Help for a command")),
+        (
+            "--version",
+            t(
+                "Версия программы и протокола",
+                "Program and protocol versions",
+            ),
+        ),
+    ] {
+        page.entry(flag, 14, note);
+    }
+    page.heading(t("Коды возврата", "Exit codes"));
+    page.row(
+        "  ",
+        t(
+            "0 успех · 1 ошибка · 2 неверные аргументы · 3 нет связи",
+            "0 success · 1 error · 2 usage · 3 no connection",
+        ),
+    );
+    page.entry(
+        "chimera docs output",
+        19,
+        t("Формат JSON и коды возврата", "JSON format and exit codes"),
+    );
+    page.finish()
 }
 
 pub fn help(ctx: &Context, args: &[String]) -> String {
+    help_at(ctx, args, help_width())
+}
+
+fn help_at(ctx: &Context, args: &[String], width: usize) -> String {
     let mut words = args
         .iter()
         .map(String::as_str)
         .filter(|s| !matches!(*s, "help" | "-h" | "--help"));
     let Some(group) = words.next() else {
-        return main_help(ctx);
+        return main_help(ctx, width);
     };
     let actions: Vec<_> = catalog().iter().filter(|a| a.group == group).collect();
     if actions.is_empty() {
-        return main_help(ctx);
+        return main_help(ctx, width);
     }
     let name = words.next().unwrap_or_default();
     if let Some(action) = actions.iter().find(|a| a.name.is_empty() || a.name == name) {
-        return action_help(ctx, action);
+        return action_help(ctx, action, width);
     }
+    let mut page = Help::new(width);
     let title = ctx
         .tr("cli.help.group_title")
         .replace("{group}", group)
         .replace("{summary}", &group_title(ctx, group));
-    let mut lines = vec![title, String::new(), ctx.tr("cli.help.actions")];
+    page.line(&title);
+    page.heading(&ctx.tr("cli.help.actions"));
+    let pad = actions.iter().map(|a| a.name.width()).max().unwrap_or(0);
     for action in &actions {
-        let full = summary(ctx, action);
+        let full = help_summary(ctx, action);
         let brief = full
             .split(". ")
             .next()
             .unwrap_or_default()
             .trim_end_matches('.');
-        let command = usage(ctx, action);
-        let command = command.trim_start_matches("chimera ");
-        if command.chars().count() > 49 {
-            lines.push(format!("  {command}\n      {brief}"));
-        } else {
-            lines.push(format!("  {command:<50} {brief}"));
-        }
+        page.entry(&action.name, pad, brief);
     }
-    lines.push(String::new());
-    lines.push(ctx.tr("cli.help.examples"));
-    lines.extend(
-        actions
-            .iter()
-            .filter_map(|a| a.examples.first())
-            .map(|e| format!("  {e}")),
-    );
-    lines.push(String::new());
-    lines.push(ctx.tr("cli.help.action_hint").replace("{group}", group));
-    lines.join("\n")
+    // Prefer short, read-only examples for discovery. The action page retains
+    // every example verbatim, including shell quoting and pipelines.
+    let mut examples = actions
+        .iter()
+        .filter_map(|a| {
+            a.examples
+                .iter()
+                .find(|line| line.width() + 2 <= width)
+                .map(|line| (a.level != "read", line))
+        })
+        .collect::<Vec<_>>();
+    examples.sort_by_key(|(writes, _)| *writes);
+    if !examples.is_empty() {
+        page.heading(&ctx.tr("cli.help.examples"));
+    }
+    for (_, example) in examples.into_iter().take(3) {
+        page.example(example);
+    }
+    page.heading(&ctx.tr("cli.help.action_hint").replace("{group}", group));
+    page.finish()
 }
 
 fn translations(ctx: &Context, prefix: &str, names: &[&str]) -> Value {
@@ -555,6 +765,60 @@ mod tests {
         assert!(help(&ctx, &words("lists add")).contains("<domains…>"));
         assert!(help(&ctx, &words("autostart set")).contains("<on|off>"));
         assert!(help(&ctx, &words("tui")).contains("[--simple]"));
+    }
+
+    #[test]
+    fn ssh_help_fits_small_terminals_and_covers_each_command() {
+        let mut ctx = Context::new("unused".into());
+        for lang in ["ru", "en"] {
+            ctx.lang = lang.into();
+            for width in [60, 80, 120] {
+                let overview = help_at(&ctx, &[], width);
+                for hint in [
+                    "chimera start",
+                    "chimera status --json",
+                    "ssh -t host chimera tui",
+                    "chimera tui --simple",
+                    "chimera agent-info --json",
+                    "chimera docs output",
+                ] {
+                    assert!(
+                        overview.contains(hint),
+                        "{hint} missing in {lang} at width {width}"
+                    );
+                }
+                let tui = help_at(&ctx, &words("tui"), width);
+                assert!(tui.contains("NO_COLOR=1") && tui.contains("TERM=dumb"));
+                assert_eq!(overview.contains("--tray"), cfg!(feature = "desktop"));
+                assert!(overview.lines().all(|l| l.width() <= width));
+                for group in groups() {
+                    assert!(overview.split_whitespace().any(|w| w == group), "{group}");
+                    let actions: Vec<_> = catalog()
+                        .iter()
+                        .filter(|a| a.group == group && !a.name.is_empty())
+                        .collect();
+                    if actions.is_empty() {
+                        continue;
+                    }
+                    let page = help_at(&ctx, &words(group), width);
+                    for l in page.lines() {
+                        assert!(l.width() <= width, "{lang} {group} {width} {l}");
+                    }
+                    for action in actions {
+                        assert!(
+                            page.lines()
+                                .any(|l| l.split_whitespace().next() == Some(&action.name)),
+                            "{}",
+                            action.command()
+                        );
+                        let detail = help_at(&ctx, &words(&action.command()), width);
+                        for example in &action.examples {
+                            assert!(detail.lines().any(|s| s.trim() == example), "{example}");
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

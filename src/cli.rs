@@ -1,4 +1,7 @@
 //! Text and machine-readable interfaces to the same application commands.
+mod output;
+mod usage;
+
 use crate::{Action, Context, diagnostics, docs, host, ipc, resolve};
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
@@ -60,7 +63,7 @@ fn nonempty(v: &Value) -> bool {
     }
 }
 pub fn succeeded(a: &Action, d: &Value) -> bool {
-    if nonempty(&d["apply_errors"]) {
+    if nonempty(&d["apply_errors"]) || nonempty(&d["apply_error"]) {
         return false;
     }
     match (a.group.as_str(), a.name.as_str()) {
@@ -81,6 +84,7 @@ pub fn succeeded(a: &Action, d: &Value) -> bool {
                     .as_array()
                     .is_some_and(|a| a.iter().any(|e| nonempty(&e["restart_error"])))
         }
+        ("update", "check") => !nonempty(&d["error"]),
         ("data", "update") => !nonempty(&d["restart_error"]),
         ("fix", "check") => {
             d["offline"] != true
@@ -119,6 +123,9 @@ pub(crate) fn human(ctx: &Context, a: &Action, args: &[String], d: &Value) -> St
         ("service" | "autostart" | "discord" | "path", _) => crate::system::render(ctx, args, d),
         ("proxy", name) => crate::proxy::render(ctx, name, d),
         ("tg", "link") => d["link"].as_str().unwrap_or_default().to_owned(),
+        ("winws" | "tg" | "trial" | "dns" | "providers", action) => {
+            output::render(ctx, &a.group, action, d)
+        }
         ("config" | "lang", _) => crate::config::render(ctx, args, d),
         ("components" | "sources", _) => crate::components::render(ctx, args, d),
         ("update" | "data", _) => crate::update::render(ctx, &a.group, &a.name, d),
@@ -132,6 +139,7 @@ pub(crate) fn human(ctx: &Context, a: &Action, args: &[String], d: &Value) -> St
             "cli.msg.already_running"
         }),
         ("stop", _) => ctx.tr("cli.msg.stopped"),
+        ("restart", _) => ctx.tr("cli.msg.started"),
         ("tui", _) => String::new(),
         _ => match d {
             Value::Null => ctx.tr("cli.done"),
@@ -200,7 +208,7 @@ fn parse_globals(ctx: &mut Context, raw: Vec<String>) -> Result<Vec<String>> {
                 ctx.root = PathBuf::from(
                     words
                         .next()
-                        .filter(|v| !v.is_empty())
+                        .filter(|v| !v.is_empty() && !v.starts_with("--") && v != "-h")
                         .ok_or_else(|| anyhow::anyhow!("--root <directory>"))?,
                 )
             }
@@ -238,6 +246,32 @@ fn parse_globals(ctx: &mut Context, raw: Vec<String>) -> Result<Vec<String>> {
     Ok(args)
 }
 
+/// Reject malformed arguments before parsing them or opening the profile.
+/// Lossy conversion could silently target a different file.
+pub fn run_process() -> i32 {
+    let args = std::env::args_os()
+        .skip(1)
+        .map(|s| s.into_string())
+        .collect::<Result<Vec<_>, _>>();
+    match args {
+        Ok(words) => main(words),
+        Err(_) => {
+            let as_json = std::env::args_os().skip(1).any(|s| s == "--json");
+            let mut ctx = Context::new(PathBuf::new());
+            ctx.lang = std::env::var("CHIMERA_LANG")
+                .ok()
+                .filter(|s| valid_lang(s))
+                .unwrap_or_else(|| crate::config::system_lang().to_owned());
+            let message = if ctx.lang == "en" {
+                "Command arguments must be valid Unicode."
+            } else {
+                "Аргументы команды должны быть в корректной кодировке Unicode."
+            };
+            fail(&ctx, as_json, "", 2, anyhow::anyhow!(message))
+        }
+    }
+}
+
 pub fn main(raw: Vec<String>) -> i32 {
     let as_json = raw.iter().any(|s| s == "--json");
     let root = std::env::var_os("CHIMERA_ROOT")
@@ -263,7 +297,7 @@ pub fn main(raw: Vec<String>) -> i32 {
         Ok(args) => args,
         Err(e) => return fail(&ctx, as_json, "", 2, e),
     };
-    if args.is_empty() && cfg!(feature = "desktop") && !as_json {
+    if args.is_empty() && !as_json && usage::default_window() {
         args.push("--window".into());
     }
     if args.is_empty()
@@ -271,7 +305,7 @@ pub fn main(raw: Vec<String>) -> i32 {
         || args.iter().any(|s| s == "-h" || s == "--help")
     {
         args.retain(|s| !matches!(s.as_str(), "help" | "-h" | "--help"));
-        emit(&docs::help(&ctx, &args), false);
+        usage::help(&ctx, &args, as_json);
         return 0;
     }
     if args == ["--version"] {
@@ -281,6 +315,21 @@ pub fn main(raw: Vec<String>) -> i32 {
         args = vec!["--tray".into()];
     }
     if args.len() == 1 && matches!(args[0].as_str(), "--window" | "--tray" | "--headless") {
+        if as_json {
+            return usage::interactive_json(&ctx, &args[0]);
+        }
+        if args[0] != "--headless" && !usage::graphical_session() {
+            let error = if ctx.lang == "en" {
+                anyhow::anyhow!(
+                    "No graphical display. Run chimera tui for the terminal menu or chimera start for background mode."
+                )
+            } else {
+                anyhow::anyhow!(
+                    "Нет графической сессии. Для меню в терминале используйте chimera tui, для фонового запуска — chimera start."
+                )
+            };
+            return fail(&ctx, false, "start", 2, error);
+        }
         return match host::launch(&ctx, &args[0]) {
             Ok(()) => 0,
             Err(e) => fail(&ctx, as_json, "start", 1, e),
@@ -288,10 +337,13 @@ pub fn main(raw: Vec<String>) -> i32 {
     }
     let (act, argv) = match resolve(&args) {
         Ok(resolved) => resolved,
-        Err(e) => return fail(&ctx, as_json, "", 2, e),
+        Err(e) => return fail(&ctx, as_json, "", 2, usage::parse_error(&ctx, &args, e)),
     };
-    if act.group == "tui" && as_json {
-        return fail(&ctx, true, "tui", 2, anyhow::anyhow!("tui: --json"));
+    if as_json && act.group == "tui" {
+        return usage::interactive_json(&ctx, "tui");
+    }
+    if as_json && argv == ["service", "run"] {
+        return usage::interactive_json(&ctx, "service run");
     }
     let cmd = act.command();
     if let Err(e) = diagnostics::validate(&ctx, &argv) {
